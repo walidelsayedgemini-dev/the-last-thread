@@ -7,7 +7,7 @@ import { evidenceUrl, PIN_POS, isDaytime, portraitUrl, sceneSrcSet, sceneUrl } f
 import { h, setChildren, svg } from './dom'
 import { applyAreaTheme } from './worldFx'
 import { applyWorldTime } from './extras'
-import { RealMap } from './realMap'
+import type { RealMap as RealMapInstance } from './realMap'
 
 export type InvestigationTab = 'scene' | 'map'
 export type InvestigationDeps = {
@@ -56,12 +56,9 @@ export class InvestigationView {
   private lastDay: boolean | undefined
   private lastScheduleHour: number | undefined
   private mapKind: 'real' | 'drawn' = 'real'
+  private realMap?: RealMapInstance
+  private realMapLoading?: Promise<void>
   private destination?: HTMLDialogElement
-  private readonly realMap = new RealMap({
-    onSelect: id => this.selectPlace(id),
-    onFar: id => this.d.onFarPlace?.(id),
-    onUnavailable: () => { if (this.mapKind === 'real') { this.mapKind = 'drawn'; if (this.tab === 'map') this.render() } },
-  })
 
   constructor(private readonly d: InvestigationDeps) {
     this.el = h('main', { class: 'investigation', hidden: true, 'aria-label': 'واجهة التحقيق' })
@@ -199,6 +196,7 @@ export class InvestigationView {
     this.pendingRefresh = 0
     const s = this.session
     if (!s) return
+    if (this.tab === 'map' && this.mapKind === 'real' && !this.canLoadRealMap()) this.mapKind = 'drawn'
     const place = PLACES[this.placeId]
     this.el.dataset.place = place.id
     applyAreaTheme(place.id)
@@ -218,6 +216,7 @@ export class InvestigationView {
       this.mobileNav(s),
     )
     if (this.tab === 'scene') this.layoutPins()
+    else if (this.mapKind === 'real') this.loadRealMap()
   }
   /**
    * Pins are authored as percentages of the 16:9 photograph, but the photo is cropped with
@@ -432,7 +431,7 @@ export class InvestigationView {
       h('div', { class: 'inv-map-switch', role: 'group', 'aria-label': 'نوع الخريطة' },
         h('button', { class: this.mapKind === 'real' ? 'on' : '', type: 'button', onclick: () => { this.mapKind = 'real'; this.render() } }, 'خريطة حقيقية'),
         h('button', { class: this.mapKind === 'drawn' ? 'on' : '', type: 'button', onclick: () => { this.mapKind = 'drawn'; this.render() } }, 'خريطة مرسومة')),
-      this.mapKind === 'real' && RealMap.available() ? this.realMap.show(place.id, s.clock.hour) : this.mapSvg(districtPlaces, place, goal),
+      this.mapKind === 'real' && this.realMap ? this.realMap.show(place.id, s.clock.hour) : this.mapSvg(districtPlaces, place, goal),
       h('div', { class: 'inv-map-list' }, districtPlaces.map(p => {
         const here = p.id === place.id
         const isGoal = p.id === goal
@@ -453,6 +452,36 @@ export class InvestigationView {
           h('article', { class: 'inv-map-remote-card', 'aria-label': `${p.name}: خارج المنطقة الحالية` },
             h('b', null, p.name), h('small', null, `${p.district === 'city' ? 'الإسكندرية' : 'أبيس'} · غير متاحة مباشرة`),
             h('span', null, `سبب عدم الإتاحة: تحتاج للسفر من ${transferStop.short}.`))))))
+  }
+
+  private canLoadRealMap(): boolean {
+    return typeof navigator === 'undefined' || navigator.onLine !== false
+  }
+
+  private loadRealMap(): void {
+    if (!this.canLoadRealMap()) {
+      this.useDrawnMap()
+      return
+    }
+    if (this.realMap || this.realMapLoading) return
+    this.realMapLoading = import('./realMap').then(({ RealMap }) => {
+      if (!this.canLoadRealMap()) {
+        this.useDrawnMap()
+        return
+      }
+      this.realMap = new RealMap({
+        onSelect: id => this.selectPlace(id),
+        onFar: id => this.d.onFarPlace?.(id),
+        onUnavailable: () => this.useDrawnMap(),
+      })
+      if (!this.el.hidden && this.tab === 'map' && this.mapKind === 'real') this.render()
+    }).catch(() => this.useDrawnMap()).finally(() => { this.realMapLoading = undefined })
+  }
+
+  private useDrawnMap(): void {
+    if (this.mapKind === 'drawn') return
+    this.mapKind = 'drawn'
+    if (!this.el.hidden && this.tab === 'map') this.render()
   }
 
   private previewPlace(id: PlaceId): void {

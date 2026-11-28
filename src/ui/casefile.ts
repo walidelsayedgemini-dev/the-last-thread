@@ -310,7 +310,7 @@ export class CaseFileView {
         art && h('figure', { class: 'ev-artwork' },
           h('img', { src: art.src, alt: art.alt, loading: 'lazy', decoding: 'async' }),
           h('figcaption', null, ART_NOTE),
-          h('button', { class: 'ev-lens-btn', onclick: () => this.d.lens.show(art, e.title, e.summary, e.detail) }, h('span', { 'aria-hidden': true }, '🔍 '), 'افحص بالعدسة')),
+          h('button', { class: 'ev-lens-btn', onclick: (event: MouseEvent) => this.d.lens.show(art, e.title, e.summary, e.detail, event.currentTarget as HTMLElement) }, h('span', { 'aria-hidden': true }, '🔍 '), 'افحص بالعدسة')),
         h('p', { class: 'ev-sum' }, e.summary),
         h('p', { class: 'ev-detail' }, e.detail),
         e.question && h('p', { class: 'ev-question' }, h('strong', null, 'سؤال الدليل '), s.fill(e.question.text)),
@@ -545,7 +545,7 @@ export class CaseFileView {
     return h('div', { class: 'board-compare-grid clue-comparison' }, clues.map(clue => {
       const art = EVIDENCE_ART[clue.id]
       return h('article', null, h('b', null, clue.title), clueDetail(clue.id),
-        art && h('button', { class: 'tray-btn', onclick: () => this.d.lens.show(art, clue.title, clue.summary, s.fill(clue.detail)) }, 'كبّر الصورة'),
+        art && h('button', { class: 'tray-btn', onclick: (event: MouseEvent) => this.d.lens.show(art, clue.title, clue.summary, s.fill(clue.detail), event.currentTarget as HTMLElement) }, 'كبّر الصورة'),
         h('p', null, s.fill(clue.detail)))
     }))
   }

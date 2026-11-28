@@ -14,7 +14,7 @@ import type { CaseLogEntry, CaseSnapshot } from '../core/caseState'
 import type { StorageAdapter } from './storage'
 
 export const MAX_PROFILES = 3
-export const PROGRESS_VERSION = 8
+export const PROGRESS_VERSION = 10
 const INDEX_KEY = 'ltt.profiles.index'
 const profileKey = (id: string) => `ltt.profile.${id}`
 
@@ -37,6 +37,12 @@ export type ProgressStats = {
   hintTiers?: Partial<Record<1 | 2 | 3, number>>
 }
 
+export type RunBookmark = {
+  storyMinutes: number
+  penaltyMs: number
+  position: { zone: 'abis' | 'city'; x: number; z: number; yaw: number }
+}
+
 export function newProgressStats(): ProgressStats {
   return { photos: 0, hints: 0, wrongAccusations: 0, hintTiers: {} }
 }
@@ -50,6 +56,12 @@ export type Progress = {
   cases?: Record<string, CaseSnapshot>
   /** Case-scoped report counters; `stats` remains the current-case compatibility alias. */
   caseStats?: Record<string, ProgressStats>
+  /** A replay is stored beside, never over, the original solved case snapshot. */
+  activeRun?: 'main' | 'replay'
+  replayCases?: Record<string, CaseSnapshot>
+  replayCaseStats?: Record<string, ProgressStats>
+  /** Active replay fields may change; this bookmark preserves the original clock and world position. */
+  mainRun?: RunBookmark
   /** Where the player stands: zone + world position + yaw. */
   position: { zone: 'abis' | 'city'; x: number; z: number; yaw: number }
   storyMinutes: number
@@ -88,7 +100,7 @@ export function newProgress(mode: GameMode, caseId = 'case01'): Progress {
   const stats = newProgressStats()
   return {
     v: PROGRESS_VERSION, caseId, mode,
-    case: initial, cases: { [caseId]: initial },
+    case: initial, cases: { [caseId]: initial }, activeRun: 'main', replayCases: {}, replayCaseStats: {},
     caseStats: { [caseId]: stats },
     position: { zone: 'abis', x: 30, z: 232, yaw: 0 },
     storyMinutes: 0, penaltyMs: 0, playMs: 0, stats,
@@ -117,25 +129,13 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
   const caseId = typeof out.caseId === 'string' ? out.caseId : 'case01'
   const base = newProgress((out.mode as GameMode) ?? mode, caseId)
   const c = (out.case ?? {}) as Partial<CaseSnapshot>
-  const migratedCase = {
-    flags: strings(c.flags), deductions: strings(c.deductions) as CaseSnapshot['deductions'],
-    hotspots: strings(c.hotspots), seenChoices: strings(c.seenChoices), reviewedEvidence: strings(c.reviewedEvidence) as NonNullable<CaseSnapshot['reviewedEvidence']>,
-    ...(Array.isArray(c.threads) ? { threads: cleanThreads(c.threads) } : {}),
-    caseLog: cleanCaseLog(c.caseLog),
-    evidence: Array.isArray(c.evidence) ? c.evidence.filter(e => e && typeof e.id === 'string').map(e => ({ id: e.id, at: Number(e.at) || 0 })) : [],
-    offended: Array.isArray(c.offended) ? c.offended.filter(x => x && typeof x.character === 'string').map(x => ({ character: x.character as never, untilEvidence: Number(x.untilEvidence) || 0, untilMinute: Number(x.untilMinute) || 0 })) : [],
-  } satisfies CaseSnapshot
+  const migratedCase = cleanSnapshot(c)
   const rawCases = out.cases && typeof out.cases === 'object' ? out.cases as Record<string, unknown> : {}
   const cases: Record<string, CaseSnapshot> = { ...base.cases, [caseId]: migratedCase }
   for (const [id, value] of Object.entries(rawCases)) {
     if (id === caseId || !value || typeof value !== 'object') continue
     const x = value as Partial<CaseSnapshot>
-    cases[id] = {
-      flags: strings(x.flags), deductions: strings(x.deductions) as CaseSnapshot['deductions'], hotspots: strings(x.hotspots), seenChoices: strings(x.seenChoices), reviewedEvidence: strings(x.reviewedEvidence) as NonNullable<CaseSnapshot['reviewedEvidence']>,
-      ...(Array.isArray(x.threads) ? { threads: cleanThreads(x.threads) } : {}),
-      caseLog: cleanCaseLog(x.caseLog),
-      evidence: Array.isArray(x.evidence) ? x.evidence.filter(e => e && typeof e.id === 'string').map(e => ({ id: e.id, at: Number(e.at) || 0 })) : [], offended: [],
-    }
+    cases[id] = cleanSnapshot(x)
   }
   const legacyStats = normalizeStats(out.stats)
   const rawCaseStats = out.caseStats && typeof out.caseStats === 'object' ? out.caseStats as Record<string, unknown> : {}
@@ -145,9 +145,24 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
   for (const id of Object.keys(cases)) caseStats[id] ??= id === caseId ? legacyStats : newProgressStats()
   caseStats[caseId] ??= legacyStats
   const penalty = Number(out.penaltyMs)
+  const rawReplayCases = out.replayCases && typeof out.replayCases === 'object' ? out.replayCases as Record<string, unknown> : {}
+  const replayCases: Record<string, CaseSnapshot> = {}
+  for (const [id, value] of Object.entries(rawReplayCases).slice(0, 20)) {
+    if (value && typeof value === 'object') replayCases[id] = cleanSnapshot(value as Partial<CaseSnapshot>)
+  }
+  const rawReplayStats = out.replayCaseStats && typeof out.replayCaseStats === 'object' ? out.replayCaseStats as Record<string, unknown> : {}
+  const replayCaseStats = Object.fromEntries(Object.entries(rawReplayStats).slice(0, 20).map(([id, value]) => [id, normalizeStats(value)]))
+  const activeRun = out.activeRun === 'replay' && replayCases[caseId] ? 'replay' : 'main'
+  const rawMainRun = out.mainRun && typeof out.mainRun === 'object' ? out.mainRun as Partial<RunBookmark> : undefined
+  const mainRun = rawMainRun ? {
+    storyMinutes: Math.max(0, Number(rawMainRun.storyMinutes) || 0),
+    penaltyMs: Math.max(0, Number(rawMainRun.penaltyMs) || 0),
+    position: { ...base.position, ...(rawMainRun.position ?? {}) },
+  } : undefined
   return {
     ...base, ...(out as Partial<Progress>), v: PROGRESS_VERSION,
     penaltyMs: Number.isFinite(penalty) ? Math.min(7 * 86_400_000, Math.max(0, penalty)) : 0,
+    activeRun, replayCases, replayCaseStats, mainRun,
     case: migratedCase, cases,
     position: { ...base.position, ...((out.position as object) ?? {}) },
     stats: caseStats[caseId], caseStats,
@@ -157,6 +172,17 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
 }
 
 const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [])
+
+function cleanSnapshot(c: Partial<CaseSnapshot>): CaseSnapshot {
+  return {
+    flags: strings(c.flags), deductions: strings(c.deductions) as CaseSnapshot['deductions'],
+    hotspots: strings(c.hotspots), seenChoices: strings(c.seenChoices), reviewedEvidence: strings(c.reviewedEvidence) as NonNullable<CaseSnapshot['reviewedEvidence']>,
+    ...(Array.isArray(c.threads) ? { threads: cleanThreads(c.threads) } : {}),
+    caseLog: cleanCaseLog(c.caseLog),
+    evidence: Array.isArray(c.evidence) ? c.evidence.filter(e => e && typeof e.id === 'string').map(e => ({ id: e.id, at: Number(e.at) || 0 })) : [],
+    offended: Array.isArray(c.offended) ? c.offended.filter(x => x && typeof x.character === 'string').map(x => ({ character: x.character as never, untilEvidence: Number(x.untilEvidence) || 0, untilMinute: Number(x.untilMinute) || 0 })) : [],
+  }
+}
 
 function cleanThreads(value: unknown): NonNullable<CaseSnapshot['threads']> {
   if (!Array.isArray(value)) return []

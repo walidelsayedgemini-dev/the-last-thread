@@ -5,7 +5,7 @@
 import { arabicDigits } from '../core/clock'
 import { CASE_01 } from '../data/case01'
 import { CHARACTERS } from '../data/characters'
-import { endingLines } from '../data/endings'
+import { endingConsequences, endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
 import type { GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
@@ -33,6 +33,8 @@ export type ShellActions = {
   startWorld(): void
   /** Open the next case for the current profile (shown on the ending screen). */
   nextCase(): void
+  /** Restart the completed case in an isolated replay run. */
+  replayCase(): void
   /** Reset the active profile's onboarding and show it again when possible. */
   replayTutorial(): void
   memoryCampaign(): void
@@ -133,8 +135,19 @@ export class Shell {
         h('span', { class: 'title-action-number', 'aria-hidden': true }, number),
         h('span', { class: 'title-action-copy' }, h('b', null, label), h('small', null, hint)),
         h('span', { class: 'title-action-arrow', 'aria-hidden': true }, '←'))
-    const slides = (['qaitbay', 'bibliotheca', 'corniche', 'canal_bridge'] as const).map((id, i) =>
-      h('img', { class: 'title-slide', style: { animationDelay: `${i * 7}s` }, src: SCENE_ART[id]?.mobileSrc ?? SCENE_ART[id]?.src ?? '', alt: '', decoding: 'async', draggable: 'false' }))
+    const slideSources = (['qaitbay', 'bibliotheca', 'corniche', 'canal_bridge'] as const)
+      .map(id => SCENE_ART[id]?.mobileSrc ?? SCENE_ART[id]?.src ?? '')
+    const slides = slideSources.map((src, i) => h('img', {
+      class: 'title-slide', style: { animationDelay: `${i * 7}s` },
+      ...(i === 0 ? { src } : { 'data-src': src }),
+      loading: i === 0 ? 'eager' : 'lazy', alt: '', decoding: 'async', draggable: 'false',
+    }))
+    // Load later carousel photographs shortly before their first visible transition.
+    slides.slice(1).forEach((image, i) => window.setTimeout(() => {
+      if (this.screen !== 'title' || !image.isConnected || image.hasAttribute('src') || !image.dataset.src) return
+      image.src = image.dataset.src
+      delete image.dataset.src
+    }, 3500 + i * 7000))
     return h('section', { class: 'page title' },
       h('div', { class: 'title-backdrop', 'aria-hidden': true }, slides, h('i', { class: 'title-thread' })),
       h('div', { class: 'title-atmosphere', 'aria-hidden': true },
@@ -328,12 +341,22 @@ export class Shell {
     const next = session.nextCaseId()
     const stars = h('div', { class: 'stars', 'aria-label': `${report.stars} من ٥ نجوم` },
       [1, 2, 3, 4, 5].map(i => h('span', { class: i <= report.stars ? 'on' : '', style: { '--d': `${i * 0.12}s` } }, '★')))
-    const missed = report.missed.map(id => file.evidence.find(e => e.id === id)).filter(e => e !== undefined)
+    const missedCount = report.missed.length
     const archiveEpilogue = file.id === 'case01' && (
       session.state.flags.has('amna_credit') ? 'منى أضافت اسم آمنة للملخص. ولأول مرة، النسخة اللي حمت الأرض رجع عليها اسم صاحبتها.'
         : session.state.flags.has('amna_private') ? 'بعد ما الملف اتقفل، قريت جواب آمنة مع ستّك مهدية. سابتك تكمّل القراءة على صوت ماكينة الخياطة.'
           : undefined)
-    const epilogue = [...endingLines(file.id, report.grade, file.finale.ending)]
+    const required = file.evidence.filter(e => !e.bonus)
+    const epilogue = [
+      ...endingLines(file.id, report.grade, file.finale.ending),
+      ...endingConsequences(file.id, {
+        foundRequired: required.filter(e => session.state.evidence.has(e.id)).length,
+        requiredTotal: required.length,
+        peopleMet: session.knownCharacters().filter(person => session.state.flags.has(`met_${person.id}`)).length,
+        confrontations: [...session.state.flags].filter(flag => /_confronted$/.test(flag)).length,
+        wrongAccusations: st.wrongAccusations,
+      }),
+    ]
     if (archiveEpilogue) epilogue.push(archiveEpilogue)
     const endingArt = cinematicUrl(`${file.id}-ending`)
     const unlocked = session.progress.achievements.map(id => getAchievement(id)).filter((a): a is NonNullable<typeof a> => Boolean(a))
@@ -356,15 +379,15 @@ export class Shell {
       unlocked.length > 0 && h('section', { class: 'ending-achievements' },
         h('h3', null, 'إنجازات اتفتحت'),
         h('div', { class: 'achievement-strip' }, unlocked.map(a => h('article', { class: 'achievement-card' }, h('b', null, a.icon), h('span', null, a.title))))),
-      missed.length > 0 && h('details', { class: 'missed' },
-        h('summary', null, `فاتك ${arabicDigits(missed.length)} دليل`),
-        h('ul', null, missed.map(e => h('li', null, h('b', null, e.title), h('small', null, ` • ${e.source}`)))),
-        h('p', { class: 'note' }, 'بعض الأدلة الإضافية بتظهر بس في الوضع الواقعي في مواعيد معيّنة.')),
+      missedCount > 0 && h('details', { class: 'missed' },
+        h('summary', null, `فاتك ${arabicDigits(missedCount)} دليل`),
+        h('p', { class: 'note' }, 'عدد بس من غير أسماء أو تفاصيل لأدلة ماوصلتش لها؛ بعض الأدلة الإضافية بتظهر في الوضع الواقعي بمواعيد معينة.')),
       h('div', { class: 'row end' },
         h('button', { class: 'btn', onclick: () => this.act.memoryCampaign() }, 'افتح أرشيف ياسين'),
         h('button', { class: 'btn ghost', onclick: () => this.act.resume() }, 'ارجع للتحقيق'),
         h('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
-        next && h('button', { class: 'btn primary', onclick: () => this.act.nextCase() }, 'ابدأ القضية التانية'))))
+        h('button', { class: 'btn ghost', onclick: () => this.act.replayCase() }, session.isReplay ? 'ابدأ جولة تانية' : 'أعد القضية من البداية'),
+        next && !session.isReplay && h('button', { class: 'btn primary', onclick: () => this.act.nextCase() }, 'ابدأ القضية التانية'))))
   }
 
   private pause(): HTMLElement {

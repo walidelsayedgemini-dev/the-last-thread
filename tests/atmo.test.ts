@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ambientSelection } from '../src/engine/audio'
+import { ambientEnabled, ambientSelection } from '../src/engine/audio'
 import { voicePath } from '../src/data/voice'
 
 describe('atmosphere routing', () => {
@@ -17,9 +17,32 @@ describe('atmosphere routing', () => {
   })
 
   it('routes distinct place atmospheres', () => {
-    expect(ambientSelection('raml_stop', 21)).toEqual(expect.arrayContaining(['rain', 'tram']))
+    expect(ambientSelection('raml_stop', 21)).toEqual(expect.arrayContaining(['rain', 'traffic', 'wind']))
+    expect(ambientSelection('raml_stop', 12)).toContain('tram')
     expect(ambientSelection('corniche', 10)).toEqual(expect.arrayContaining(['waves', 'gulls']))
     expect(ambientSelection('canal_bridge', 22)).toEqual(expect.arrayContaining(['crickets', 'frogs']))
     expect(ambientSelection('cafe_ragab', 16)).toEqual(expect.arrayContaining(['cafe', 'backgammon']))
+  })
+
+  it('changes selected cues at day/night boundaries without flattening regional identity', () => {
+    expect(ambientSelection('qaitbay', 12)).toContain('gulls')
+    expect(ambientSelection('qaitbay', 22)).not.toContain('gulls')
+    expect(ambientSelection('cafe_ragab', 12)).toContain('backgammon')
+    expect(ambientSelection('cafe_ragab', 22)).toContain('street')
+    expect(ambientSelection('canal_bridge', 12)).toContain('birds')
+    expect(ambientSelection('canal_bridge', 22)).toContain('frogs')
+  })
+
+  it('normalizes story-clock hours and gives unknown places a usable fallback', () => {
+    expect(ambientSelection('unknown_place', 25)).toEqual(ambientSelection('unknown_place', 1))
+    expect(ambientSelection('unknown_place', 12)).toEqual(['wind', 'birds'])
+    expect(ambientSelection('unknown_place', 22)).toEqual(['wind', 'crickets'])
+    expect(ambientSelection('unknown_place', Number.NaN)).toEqual(['wind', 'birds'])
+  })
+
+  it('allows ambience only when unmuted with a positive ambience level', () => {
+    expect(ambientEnabled(false, 0.65)).toBe(true)
+    expect(ambientEnabled(true, 0.65)).toBe(false)
+    expect(ambientEnabled(false, 0)).toBe(false)
   })
 })

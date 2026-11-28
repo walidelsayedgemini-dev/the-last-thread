@@ -25,6 +25,7 @@ import { Audio } from './engine/audio'
 import { GameLoop } from './engine/loop'
 import { rootFontSize, SettingsStore, type Settings } from './engine/save'
 import { Session } from './game/session'
+import { buildReturnSummary } from './game/returnSummary'
 import { haptic, onBackButton } from './services/native'
 import { EventsDb, JsonUrlProvider, type EventsDocument } from './services/eventsDb'
 import { voicePath } from './data/voice'
@@ -227,6 +228,7 @@ async function boot(): Promise<void> {
       startWorld()
     },
     nextCase: () => startNextCase(),
+    replayCase: () => startCaseReplay(),
     help: () => showHelp(),
   })
   const locker = new LockerView()
@@ -270,7 +272,11 @@ async function boot(): Promise<void> {
     audio.setArea(currentPlace)
     const fresh = intro === 'force' || (intro === 'auto' && session.state.evidence.size === 0 && session.progress.playMs < 1000)
     if (fresh) shell.showIntro(session)
-    else startWorld()
+    else if (session.state.flags.has('case_solved')) {
+      active = false
+      audio.stopAmbience()
+      shell.showEnding(session)
+    } else startWorld()
   }
 
   function startWorld(): void {
@@ -304,6 +310,19 @@ async function boot(): Promise<void> {
     session.save()
     unsubscribeCase?.()
     unsubscribeCase = session.onCase(handleCaseEvents)
+    shell.showIntro(session)
+  }
+
+  function startCaseReplay(): void {
+    if (!session || !session.startReplay()) return
+    window.clearTimeout(endingTimer)
+    tutorial.stop()
+    recapShown = false
+    const first = session.caseFile.hotspots[0]?.place ?? 'zeinab_home'
+    currentPlace = first
+    const place = PLACES[first]
+    session.setPosition(place.district, place.pos.x, place.pos.z, 0)
+    session.save()
     shell.showIntro(session)
   }
 
@@ -342,15 +361,11 @@ async function boot(): Promise<void> {
   function maybeRecap(): boolean {
     if (!session || recapShown) return false
     const s = session
-    if (s.state.evidence.size === 0 && letters.unreadCount(s) === 0) return false
+    if (s.state.flags.has('case_solved')) return false
+    const metSomeone = s.knownCharacters().some(person => s.state.flags.has(`met_${person.id}`))
+    if (s.state.evidence.size === 0 && s.state.deductions.size === 0 && !metSomeone) return false
     recapShown = true
-    const delivered = letters.delivered(s)
-    const next = s.engine.currentObjective()
-    const question = s.openQuestions().at(-1)
-    recap.show({
-      caseTitle: s.caseFile.title, lastEvidence: s.lastEvidence()?.title,
-      lastLetter: delivered.at(-1)?.title, question: question && s.fill(question.text), next: next?.title,
-    }, () => window.setTimeout(storyCheck, 300))
+    recap.show(buildReturnSummary(s), () => window.setTimeout(storyCheck, 300))
     return true
   }
 

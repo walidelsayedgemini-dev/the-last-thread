@@ -21,6 +21,7 @@ interface NoiseLoop {
 
 interface PlaceLayer {
   id: string
+  cues: readonly AmbientCue[]
   gain: GainNode
   sources: AudioScheduledSourceNode[]
   nodes: AudioNode[]
@@ -43,21 +44,28 @@ export type AmbientCue = 'wind' | 'birds' | 'crickets' | 'frogs' | 'prayer' | 'r
 
 /** Pure location/hour routing used by the procedural director and unit tests. */
 export function ambientSelection(placeId: string, hour: number): readonly AmbientCue[] {
-  const h = ((hour % 24) + 24) % 24
+  const rawHour = Number.isFinite(hour) ? hour : 12
+  const h = ((rawHour % 24) + 24) % 24
   const night = h < 6 || h >= 19
   const prayerWindow = (h >= 4.5 && h < 6.5) || (h >= 18 && h < 21)
   switch (placeId) {
     case 'abis_mosque': return prayerWindow ? ['wind', 'birds', 'prayer'] : night ? ['wind', 'crickets'] : ['wind', 'birds']
-    case 'raml_stop': return ['rain', 'tram', 'traffic']
+    case 'abis_stop': return night ? ['traffic', 'crickets'] : ['traffic', 'birds']
+    case 'raml_stop': return night ? ['rain', 'traffic', 'wind'] : ['rain', 'tram', 'traffic']
     case 'qaitbay':
-    case 'corniche': return ['waves', 'gulls', 'wind']
-    case 'cafe_ragab': return ['cafe', 'backgammon']
+    case 'corniche': return night ? ['waves', 'wind'] : ['waves', 'gulls', 'wind']
+    case 'cafe_ragab': return night ? ['cafe', 'street'] : ['cafe', 'backgammon']
     case 'canal_bridge':
     case 'plot15': return night ? ['water', 'reeds', 'crickets', 'frogs'] : ['water', 'reeds', 'birds']
-    case 'mansheya': return ['traffic', 'street']
+    case 'mansheya': return night ? ['traffic', 'wind'] : ['traffic', 'street']
     case 'pompey': return night ? ['wind', 'crickets'] : ['wind', 'birds']
     default: return night ? ['wind', 'crickets'] : ['wind', 'birds']
   }
+}
+
+/** Whether low-level ambience events should be generated at the current settings. */
+export function ambientEnabled(muted: boolean, ambientVolume: number): boolean {
+  return !muted && Number.isFinite(ambientVolume) && ambientVolume > 0
 }
 
 type AreaEvent = 'gull' | 'cafe' | 'bus' | 'canal' | 'pages' | 'sew' | 'dove' | 'type' | 'wind' | 'none'
@@ -125,6 +133,7 @@ export class Audio {
   private areaFilter?: BiquadFilterNode
   private area = 'zeinab_home'
   private volume = { music: 0.7, ambient: 0.65, sfx: 0.8, voice: 0.85, voiceEnabled: true, muted: false }
+  private schedulersActive = false
   private lastTypewriterAt = -Infinity
   /** True while the read-aloud voice (Web Speech) is speaking, so the bed can duck under it. */
   private speechDuck = false
@@ -153,11 +162,15 @@ export class Audio {
 
   /** Music, ambience, effects, and voice each scale their own bus. Values are 0..1. */
   setVolumes(music: number, sfx: number, muted = false, ambient = music, voice = 0.85, voiceEnabled = true): void {
+    const wasEnabled = this.running && ambientEnabled(this.volume.muted, this.volume.ambient)
     this.volume = { music, ambient, sfx, voice, voiceEnabled, muted }
     const t = this.ctx.currentTime
     this.applyBackgroundLevels()
     this.sfx.gain.setTargetAtTime(muted ? 0 : sfx * 0.9, t, 0.05)
     this.voiceBus.gain.setTargetAtTime(muted || !voiceEnabled ? 0 : voice, t, 0.05)
+    const nowEnabled = this.running && ambientEnabled(muted, ambient)
+    if (wasEnabled && !nowEnabled) this.stopSchedulers()
+    else if (!wasEnabled && nowEnabled && this.started) this.startSchedulers()
   }
 
   private applyBackgroundLevels(): void {
@@ -207,9 +220,7 @@ export class Audio {
     if (!this.started) this.buildBed()
     this.applyScene()
     this.switchPlace(this.placeId)
-    this.scheduleHeartbeat()
-    this.scheduleDistrictEvent()
-    this.scheduleAreaEvent()
+    this.startSchedulers()
   }
 
   /** Build the permanent oscillator/noise graph once. */
@@ -271,9 +282,7 @@ export class Audio {
     this.running = false
     this.held = false
     this.stopVoice()
-    this.timers.forEach(clearTimeout)
-    this.timers.clear()
-    this.cancelPlaceEvents()
+    this.stopSchedulers()
     const old = this.placeLayer
     this.placeLayer = undefined
     if (old) this.fadeOutPlace(old)
@@ -321,11 +330,15 @@ export class Audio {
 
   /** Update darkness from the story clock without exposing WebAudio details to the UI. */
   setClock(hour: number): void {
-    const normalized = ((hour % 24) + 24) % 24
-    if (Math.abs(normalized - this.sceneHour) < 0.05) return
+    const rawHour = Number.isFinite(hour) ? hour : 12
+    const normalized = ((rawHour % 24) + 24) % 24
+    const place = this.placeId ?? ''
+    const cuesChanged = ambientSelection(place, this.sceneHour).join('|') !== ambientSelection(place, normalized).join('|')
+    if (!cuesChanged && Math.abs(normalized - this.sceneHour) < 0.05) return
     this.sceneHour = normalized
     const darkness = normalized < 6 ? 1 : normalized < 7 ? 0.65 : normalized < 18 ? 0 : normalized < 19 ? 0.55 : 1
     this.setScene(this.district, darkness, this.tension)
+    if (cuesChanged && this.running && this.started && this.placeId) this.switchPlace(this.placeId)
   }
 
   private applyScene(): void {
@@ -344,9 +357,10 @@ export class Audio {
    * simply receive the district bed. The transition is approximately 1.5 s.
    */
   setPlace(placeId: string): void {
-    this.setArea(placeId)
-    if (this.placeId === placeId && (this.placeLayer || !this.running)) return
+    const placeChanged = this.placeId !== placeId
     this.placeId = placeId
+    this.setArea(placeId)
+    if (!placeChanged && (this.placeLayer || !this.running)) return
     if (this.running && this.started) this.switchPlace(placeId)
   }
 
@@ -356,7 +370,7 @@ export class Audio {
     this.area = id
     this.applyArea()
     const cue = AREA_SOUND[id]?.ev
-    if (changed && this.running && !this.volume.muted && this.ctx.state === 'running' && (cue === 'cafe' || cue === 'bus' || cue === 'canal')) {
+    if (changed && this.running && ambientEnabled(this.volume.muted, this.volume.ambient) && this.ctx.state === 'running' && cue && !this.areaEventCoveredByCue(cue)) {
       this.areaEvent(cue)
     }
   }
@@ -373,11 +387,26 @@ export class Audio {
   }
   private scheduleAreaEvent(): void {
     const tick = () => {
-      if (this.ctx.state === 'running') this.areaEvent(AREA_SOUND[this.area]?.ev ?? 'none')
-      if (this.ctx.state === 'running' && Math.random() < 0.45) this.motif()
+      const cue = AREA_SOUND[this.area]?.ev ?? 'none'
+      if (this.ctx.state === 'running' && ambientEnabled(this.volume.muted, this.volume.ambient) && !this.areaEventCoveredByCue(cue)) this.areaEvent(cue)
+      if (this.ctx.state === 'running' && ambientEnabled(this.volume.muted, this.volume.ambient) && Math.random() < 0.45) this.motif()
       this.later(3200 + Math.random() * 5200, tick)
     }
     this.later(2500, tick)
+  }
+  private startSchedulers(): void {
+    if (this.schedulersActive || !this.running || !this.started || !ambientEnabled(this.volume.muted, this.volume.ambient)) return
+    this.schedulersActive = true
+    this.scheduleHeartbeat()
+    this.scheduleDistrictEvent()
+    this.scheduleAreaEvent()
+    if (this.placeLayer) this.schedulePlaceEvents(this.placeLayer)
+  }
+  private stopSchedulers(): void {
+    this.schedulersActive = false
+    this.timers.forEach(clearTimeout)
+    this.timers.clear()
+    this.cancelPlaceEvents()
   }
   /** A soft 4-note phrase in the place's own mode (hijaz-flavoured in the city, minor pentatonic in Abis). */
   private motif(): void {
@@ -414,10 +443,23 @@ export class Audio {
       case 'none': break
     }
   }
+  private areaEventCoveredByCue(ev: AreaEvent): boolean {
+    const cues = ambientSelection(this.placeId ?? this.area, this.sceneHour)
+    if (AREA_SOUND[this.placeId ?? '']?.ev === ev) return true
+    switch (ev) {
+      case 'gull': return cues.includes('gulls')
+      case 'cafe': return cues.includes('cafe') || cues.includes('backgammon')
+      case 'bus': return cues.includes('traffic') || cues.includes('tram') || cues.includes('rain')
+      case 'canal': return cues.includes('water') || cues.includes('reeds') || cues.includes('frogs') || cues.includes('birds') || cues.includes('crickets')
+      case 'dove': return cues.includes('birds')
+      case 'wind': return cues.includes('wind')
+      default: return false
+    }
+  }
   private later(ms: number, fn: () => void): void {
     const timer = window.setTimeout(() => {
       this.timers.delete(timer)
-      if (this.running) fn()
+      if (this.running && this.schedulersActive) fn()
     }, ms)
     this.timers.add(timer)
   }
@@ -435,7 +477,7 @@ export class Audio {
 
   private scheduleDistrictEvent(): void {
     const tick = () => {
-      if (this.ctx.state === 'running') {
+      if (this.ctx.state === 'running' && ambientEnabled(this.volume.muted, this.volume.ambient) && !this.placeLayer) {
         const cue = this.district === 'city' ? 'traffic' : this.night > 0.4 ? 'crickets' : 'birds'
         if (cue === 'crickets') this.crickets()
         else if (cue === 'birds') this.birds()
@@ -513,11 +555,11 @@ export class Audio {
     this.tone(1320, 1300, 0.9, 'sine', 0.02, 0.35, dest)
   }
 
-  private newPlaceLayer(id: string): PlaceLayer {
+  private newPlaceLayer(id: string, cues: readonly AmbientCue[]): PlaceLayer {
     const gain = this.ctx.createGain()
     gain.gain.value = 0.0001
     gain.connect(this.ambience)
-    return { id, gain, sources: [], nodes: [gain], controls: {} }
+    return { id, cues, gain, sources: [], nodes: [gain], controls: {} }
   }
 
   private addPlaceNoise(layer: PlaceLayer, name: string, type: BiquadFilterType, freq: number, q: number, gain: number): GainNode {
@@ -540,18 +582,21 @@ export class Audio {
     layer.nodes.push(oscillator, nodeGain)
   }
 
-  private buildPlaceLayer(id: string): PlaceLayer | undefined {
-    const layer = this.newPlaceLayer(id)
+  private buildPlaceLayer(id: string): PlaceLayer {
+    const cues = ambientSelection(id, this.sceneHour)
+    const layer = this.newPlaceLayer(id, cues)
+    const level = (cue: AmbientCue, gain: number) => cues.includes(cue) ? gain : 0.0001
     switch (id) {
       case 'cafe_ragab':
-        this.addPlaceNoise(layer, 'crowd', 'bandpass', 720, 0.7, 0.045)
-        this.addPlaceNoise(layer, 'tv', 'bandpass', 1650, 0.45, 0.012)
+        this.addPlaceNoise(layer, 'crowd', 'bandpass', 720, 0.7, level('cafe', 0.045))
+        this.addPlaceNoise(layer, 'tv', 'bandpass', 1650, 0.45, level('cafe', 0.012))
+        if (cues.includes('street')) this.addPlaceNoise(layer, 'street', 'lowpass', 520, 0.45, level('street', 0.012))
         break
       case 'canal_bridge':
       case 'plot15':
-        this.addPlaceNoise(layer, 'water', 'lowpass', 850, 0.5, 0.07)
-        this.addPlaceNoise(layer, 'reeds', 'bandpass', 1350, 0.65, 0.025)
-        if (id === 'plot15') this.addPlaceNoise(layer, 'wind', 'bandpass', 330, 0.55, 0.025)
+        this.addPlaceNoise(layer, 'water', 'lowpass', 850, 0.5, level('water', 0.07))
+        this.addPlaceNoise(layer, 'reeds', 'bandpass', 1350, 0.65, level('reeds', 0.025))
+        if (id === 'plot15' || cues.includes('wind')) this.addPlaceNoise(layer, 'wind', 'bandpass', 330, 0.55, level('wind', 0.025))
         break
       case 'zeinab_home':
         this.addPlaceNoise(layer, 'room', 'lowpass', 250, 0.4, 0.012)
@@ -560,37 +605,43 @@ export class Audio {
         this.addPlaceNoise(layer, 'room', 'lowpass', 160, 0.35, 0.006)
         break
       case 'abis_mosque':
-        this.addPlaceNoise(layer, 'wind', 'bandpass', 480, 0.55, 0.018)
-        this.addPlaceNoise(layer, 'birds', 'bandpass', 2350, 0.7, 0.008)
+        this.addPlaceNoise(layer, 'wind', 'bandpass', 480, 0.55, level('wind', 0.018))
+        this.addPlaceNoise(layer, 'birds', 'bandpass', 2350, 0.7, level('birds', 0.008))
         break
       case 'abis_stop':
-        this.addPlaceNoise(layer, 'engine', 'lowpass', 125, 0.7, 0.045)
+        this.addPlaceNoise(layer, 'engine', 'lowpass', 125, 0.7, level('traffic', 0.045))
         break
       case 'raml_stop':
-        this.addPlaceNoise(layer, 'engine', 'lowpass', 115, 0.8, 0.06)
-        this.addPlaceNoise(layer, 'tram', 'bandpass', 420, 0.5, 0.015)
-        this.addPlaceNoise(layer, 'rain', 'highpass', 3600, 0.45, 0.012)
+        this.addPlaceNoise(layer, 'engine', 'lowpass', 115, 0.8, level('traffic', 0.06))
+        this.addPlaceNoise(layer, 'tram', 'bandpass', 420, 0.5, level('tram', 0.015))
+        this.addPlaceNoise(layer, 'rain', 'highpass', 3600, 0.45, level('rain', 0.012))
+        if (cues.includes('wind')) this.addPlaceNoise(layer, 'wind', 'bandpass', 280, 0.5, level('wind', 0.012))
         break
       case 'qaitbay':
       case 'corniche':
-        this.addPlaceNoise(layer, 'waves', 'lowpass', 430, 0.55, 0.09)
-        this.addPlaceNoise(layer, 'foam', 'bandpass', 950, 0.5, 0.025)
-        this.addPlaceNoise(layer, 'gulls', 'bandpass', 1800, 0.55, 0.004)
+        this.addPlaceNoise(layer, 'waves', 'lowpass', 430, 0.55, level('waves', 0.09))
+        this.addPlaceNoise(layer, 'foam', 'bandpass', 950, 0.5, level('waves', 0.025))
+        this.addPlaceNoise(layer, 'gulls', 'bandpass', 1800, 0.55, level('gulls', 0.004))
+        if (cues.includes('wind')) this.addPlaceNoise(layer, 'wind', 'bandpass', 290, 0.5, level('wind', 0.014))
         break
       case 'bibliotheca':
         this.addPlaceNoise(layer, 'hall', 'lowpass', 600, 0.35, 0.012)
         this.addPlaceTone(layer, 146, 0.008)
         break
       case 'mansheya':
-        this.addPlaceNoise(layer, 'traffic', 'lowpass', 190, 0.65, 0.05)
-        this.addPlaceNoise(layer, 'street', 'bandpass', 720, 0.5, 0.018)
+        this.addPlaceNoise(layer, 'traffic', 'lowpass', 190, 0.65, level('traffic', 0.05))
+        this.addPlaceNoise(layer, 'street', 'bandpass', 720, 0.5, level('street', 0.018))
+        if (cues.includes('wind')) this.addPlaceNoise(layer, 'wind', 'bandpass', 280, 0.5, level('wind', 0.012))
         break
       case 'pompey':
-        this.addPlaceNoise(layer, 'wind', 'bandpass', 380, 0.6, 0.025)
+        this.addPlaceNoise(layer, 'wind', 'bandpass', 380, 0.6, level('wind', 0.025))
         this.addPlaceNoise(layer, 'city', 'lowpass', 105, 0.45, 0.025)
         break
       default:
-        return undefined
+        if (cues.includes('wind')) this.addPlaceNoise(layer, 'wind', 'bandpass', 360, 0.55, 0.014)
+        if (cues.includes('traffic')) this.addPlaceNoise(layer, 'traffic', 'lowpass', 150, 0.5, 0.018)
+        if (cues.includes('water')) this.addPlaceNoise(layer, 'water', 'lowpass', 700, 0.5, 0.025)
+        if (!Object.keys(layer.controls).length) this.addPlaceNoise(layer, 'air', 'lowpass', 280, 0.45, 0.008)
     }
     return layer
   }
@@ -602,7 +653,6 @@ export class Audio {
     if (old) this.fadeOutPlace(old)
     if (!this.running || !this.started || !id) return
     const next = this.buildPlaceLayer(id)
-    if (!next) return
     this.placeLayer = next
     const t = this.ctx.currentTime
     next.gain.gain.setValueAtTime(0.0001, t)
@@ -632,17 +682,19 @@ export class Audio {
   }
 
   private schedulePlaceTimer(layer: PlaceLayer, token: number, delay: number, fn: () => void): void {
+    if (!this.schedulersActive) return
     let timer = 0
     timer = window.setTimeout(() => {
       this.placeTimers = this.placeTimers.filter(item => item !== timer)
-      if (this.running && this.placeEventToken === token && this.placeLayer === layer) fn()
+      if (this.running && this.schedulersActive && this.placeEventToken === token && this.placeLayer === layer) fn()
     }, delay)
     this.placeTimers.push(timer)
   }
 
   private schedulePlaceEvents(layer: PlaceLayer): void {
+    if (!this.schedulersActive) return
     const token = this.placeEventToken
-    this.schedulePlaceTimer(layer, token, 2200, () => this.placeEvent(layer, token))
+    this.schedulePlaceTimer(layer, token, 4200, () => this.placeEvent(layer, token))
   }
 
   private placePulse(layer: PlaceLayer, token: number, delay: number, fn: () => void): void {
@@ -651,11 +703,16 @@ export class Audio {
 
   private placeEvent(layer: PlaceLayer, token: number): void {
     const dest = layer.gain
+    const cues = layer.cues
+    if (!ambientEnabled(this.volume.muted, this.volume.ambient) || this.ctx.state !== 'running') {
+      this.scheduleNextPlaceEvent(layer, token)
+      return
+    }
     switch (layer.id) {
       case 'cafe_ragab':
         layer.controls.crowd?.gain.setTargetAtTime(0.025 + Math.random() * 0.04, this.ctx.currentTime, 0.7)
         layer.controls.tv?.gain.setTargetAtTime(0.006 + Math.random() * 0.012, this.ctx.currentTime, 1.2)
-        if (Math.random() < 0.42) {
+        if (cues.includes('backgammon') && Math.random() < 0.28) {
           // Two dry wooden clicks: a backgammon move in the café's foreground.
           this.tone(1550, 1250, 0.08, 'triangle', 0.025, 0, dest)
           this.tone(2300, 1900, 0.055, 'sine', 0.016, 0.07, dest)
@@ -663,13 +720,14 @@ export class Audio {
         break
       case 'canal_bridge':
       case 'plot15':
-        if (this.night > 0.35) this.frogs(dest)
-        else if (Math.random() < 0.7) this.birds(dest)
-        if (Math.random() < 0.58) {
+        if (cues.includes('frogs') && Math.random() < 0.45) this.frogs(dest)
+        else if (cues.includes('birds') && Math.random() < 0.4) this.birds(dest)
+        else if (cues.includes('crickets') && Math.random() < 0.35) this.crickets(dest)
+        if (cues.includes('water') && Math.random() < 0.32) {
           this.tone(720 + Math.random() * 90, 640, 0.16, 'sine', 0.025, 0, dest)
           this.tone(1040, 920, 0.11, 'sine', 0.012, 0.18, dest)
         }
-        if (this.night > 0.35 && Math.random() < 0.35) {
+        if (cues.includes('frogs') && Math.random() < 0.2) {
           this.tone(430, 280, 0.2, 'sine', 0.03, 0, dest)
           this.tone(520, 360, 0.16, 'sine', 0.018, 0.22, dest)
         }
@@ -684,54 +742,78 @@ export class Audio {
             })
           }
         }
+        this.fallbackPlaceCueEvent(cues, dest)
         break
       case 'mahmoud_house':
         if (Math.random() < 0.5) {
           this.burst(180, 1.2, 0.28, 0.045, 0, dest)
           this.tone(92, 63, 0.3, 'triangle', 0.025, 0, dest)
         }
+        this.fallbackPlaceCueEvent(cues, dest)
         break
       case 'abis_mosque':
-        if (ambientSelection(layer.id, this.sceneHour).includes('prayer') && Math.random() < 0.13) this.prayer(dest)
-        else if (Math.random() < 0.8) {
+        if (cues.includes('prayer') && Math.random() < 0.13) this.prayer(dest)
+        else if (cues.includes('birds') && Math.random() < 0.45) {
           const base = 2200 + Math.random() * 700
           this.tone(base, base * 1.08, 0.08, 'sine', 0.018, 0, dest)
           this.tone(base * 1.18, base * 1.12, 0.1, 'sine', 0.014, 0.11, dest)
-        }
+        } else if (cues.includes('crickets') && Math.random() < 0.35) this.crickets(dest)
         break
       case 'abis_stop':
       case 'raml_stop':
-        if (Math.random() < 0.52) this.tone(440, 520, 0.16, 'square', 0.025, 0, dest)
-        if (layer.id === 'raml_stop' && Math.random() < 0.3) this.rain(dest)
-        if (layer.id === 'raml_stop' && Math.random() < 0.34) this.tramBell(dest)
+        if (cues.includes('traffic') && Math.random() < 0.38) this.tone(78, 57, 0.8, 'triangle', 0.026, 0, dest)
+        if (cues.includes('rain') && Math.random() < 0.22) this.rain(dest)
+        if (cues.includes('tram') && Math.random() < 0.2) this.tramBell(dest)
+        if (cues.includes('birds') && Math.random() < 0.24) this.birds(dest)
+        if (cues.includes('crickets') && Math.random() < 0.22) this.crickets(dest)
         break
       case 'qaitbay':
       case 'corniche':
         layer.controls.waves?.gain.setTargetAtTime(0.06 + Math.random() * 0.06, this.ctx.currentTime, 0.9)
-        if (Math.random() < 0.52) {
+        if (cues.includes('waves') && Math.random() < 0.25) {
           this.tone(1250, 1750, 0.12, 'sine', 0.02, 0, dest)
           this.tone(1750, 1200, 0.13, 'sine', 0.014, 0.14, dest)
         }
-        if (Math.random() < 0.3) this.gull(dest)
-        if (Math.random() < 0.32) this.burst(360, 1.1, 0.25, 0.028, 0, dest)
+        if (cues.includes('gulls') && Math.random() < 0.2) this.gull(dest)
+        if (cues.includes('waves') && Math.random() < 0.18) this.burst(360, 1.1, 0.25, 0.02, 0, dest)
         break
       case 'bibliotheca':
         if (Math.random() < 0.62) {
           this.burst(500, 0.9, 0.06, 0.018, 0, dest)
           this.burst(680, 1.1, 0.08, 0.014, 0.22, dest)
         }
+        this.fallbackPlaceCueEvent(cues, dest)
         break
       case 'mansheya':
-        if (Math.random() < 0.55) this.tone(260, 180, 0.18, 'sawtooth', 0.025, 0, dest)
-        if (Math.random() < 0.25) this.burst(1050, 1.4, 0.15, 0.035, 0, dest)
+        if (cues.includes('traffic') && Math.random() < 0.3) this.tone(260, 180, 0.18, 'sawtooth', 0.02, 0, dest)
+        if (cues.includes('street') && Math.random() < 0.18) this.burst(1050, 1.4, 0.15, 0.025, 0, dest)
+        if (cues.includes('wind') && Math.random() < 0.16) this.tone(140, 110, 1.3, 'sine', 0.006, 0, dest)
         break
       case 'pompey':
-        if (this.night > 0.35) this.crickets(dest)
+        if (cues.includes('crickets') && Math.random() < 0.35) this.crickets(dest)
+        else if (cues.includes('birds') && Math.random() < 0.3) this.birds(dest)
         if (Math.random() < 0.3) this.tone(220, 180, 0.18, 'sine', 0.018, 0, dest)
         break
+      default:
+        this.fallbackPlaceCueEvent(cues, dest)
     }
-    const next = layer.id === 'zeinab_home' ? 5000 + Math.random() * 5000 : 3500 + Math.random() * 6500
+    this.scheduleNextPlaceEvent(layer, token)
+  }
+
+  private scheduleNextPlaceEvent(layer: PlaceLayer, token: number): void {
+    const next = 9000 + Math.random() * 11000
     this.schedulePlaceTimer(layer, token, next, () => this.placeEvent(layer, token))
+  }
+
+  private fallbackPlaceCueEvent(cues: readonly AmbientCue[], dest: AudioNode): void {
+    if (cues.includes('prayer') && Math.random() < 0.08) this.prayer(dest)
+    else if (cues.includes('birds') && Math.random() < 0.28) this.birds(dest)
+    else if (cues.includes('crickets') && Math.random() < 0.28) this.crickets(dest)
+    else if (cues.includes('frogs') && Math.random() < 0.24) this.frogs(dest)
+    else if (cues.includes('wind') && Math.random() < 0.16) this.tone(140, 110, 1.4, 'sine', 0.006, 0, dest)
+    else if (cues.includes('rain') && Math.random() < 0.16) this.rain(dest)
+    else if (cues.includes('traffic') && Math.random() < 0.16) this.tone(78, 57, 0.8, 'triangle', 0.016, 0, dest)
+    else if (cues.includes('street') && Math.random() < 0.16) this.burst(780, 0.8, 0.14, 0.012, 0, dest)
   }
 
   /** Stream an optional music file through the ambience/music bus. */

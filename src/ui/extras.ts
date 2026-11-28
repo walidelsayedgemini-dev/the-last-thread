@@ -56,12 +56,13 @@ export const speech = {
 /** A small button that reads `getText()` aloud and toggles to stop. */
 export function speakButton(getText: () => string, cls = 'speak-btn'): HTMLElement | undefined {
   if (!speech.supported()) return undefined
-  const btn = h('button', { class: cls, type: 'button', 'aria-label': 'اقرا لي بصوت عالي' }, h('span', { 'aria-hidden': true }, '🔊'), ' اقرا لي')
+  const btn = h('button', { class: cls, type: 'button', 'aria-label': 'اقرا لي بصوت عالي', 'aria-pressed': 'false' }, h('span', { 'aria-hidden': true }, '🔊'), ' اقرا لي')
   btn.addEventListener('click', e => {
     e.stopPropagation()
-    if (btn.classList.contains('on')) { speech.stop(); btn.classList.remove('on'); return }
+    if (btn.classList.contains('on')) { speech.stop(); btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); return }
     btn.classList.add('on')
-    speech.speak(getText(), () => btn.classList.remove('on'))
+    btn.setAttribute('aria-pressed', 'true')
+    speech.speak(getText(), () => { btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false') })
   })
   return btn
 }
@@ -116,31 +117,55 @@ export function moodOf(text: string): Mood {
 // ---- Evidence magnifier ---------------------------------------------------------------------------------------
 export class LensView {
   readonly el = h('div', { class: 'lens-layer', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'فحص الدليل بالعدسة' })
+  private trigger?: HTMLElement
+  private moveFocus?: (x: number, y: number) => void
+  private lensX = 0.5
+  private lensY = 0.5
   get open(): boolean { return !this.el.hidden }
-  show(art: { src: string; alt: string }, title: string, summary: string, detail: string): void {
+  show(art: { src: string; alt: string }, title: string, summary: string, detail: string, trigger?: HTMLElement): void {
     const zoom = 2.6
     const size = 150
+    this.trigger = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
+    this.lensX = 0.5
+    this.lensY = 0.5
     const img = h('img', { class: 'lens-img', src: art.src, alt: art.alt, draggable: 'false' })
     const glass = h('div', { class: 'lens-glass', 'aria-hidden': true })
     glass.style.backgroundImage = `url("${art.src}")`
-    const stage = h('div', { class: 'lens-stage' }, img, glass)
-    const move = (e: PointerEvent) => {
+    const stage = h('div', { class: 'lens-stage', role: 'group', tabindex: 0, 'aria-label': 'منطقة فحص الصورة. حرّك العدسة بالسحب أو بمفاتيح الأسهم.' }, img, glass)
+    const position = (nx: number, ny: number, reveal = true) => {
       const r = img.getBoundingClientRect()
-      const x = e.clientX - r.left
-      const y = e.clientY - r.top
-      const inside = x >= 0 && y >= 0 && x <= r.width && y <= r.height
-      glass.style.opacity = inside ? '1' : '0'
-      if (!inside) return
+      if (!r.width || !r.height) return
+      const x = Math.max(0, Math.min(r.width, nx * r.width))
+      const y = Math.max(0, Math.min(r.height, ny * r.height))
       glass.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`
       glass.style.backgroundSize = `${r.width * zoom}px ${r.height * zoom}px`
       glass.style.backgroundPosition = `${-(x * zoom - size / 2)}px ${-(y * zoom - size / 2)}px`
       const rx = ((y / r.height) - .5) * -6
       const ry = ((x / r.width) - .5) * 6
       stage.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`
+      glass.style.opacity = reveal ? '1' : '0'
     }
-    stage.addEventListener('pointermove', move)
-    stage.addEventListener('pointerdown', move)
-    stage.addEventListener('pointerleave', () => { glass.style.opacity = '0'; stage.style.transform = '' })
+    this.moveFocus = (x, y) => {
+      this.lensX = Math.max(0, Math.min(1, x))
+      this.lensY = Math.max(0, Math.min(1, y))
+      position(this.lensX, this.lensY)
+    }
+    const move = (e: PointerEvent) => {
+      const r = img.getBoundingClientRect()
+      this.moveFocus?.((e.clientX - r.left) / Math.max(r.width, 1), (e.clientY - r.top) / Math.max(r.height, 1))
+    }
+    let dragging = false
+    stage.addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse') move(e) })
+    stage.addEventListener('pointerdown', e => {
+      dragging = true
+      stage.focus({ preventScroll: true })
+      stage.setPointerCapture?.(e.pointerId)
+      move(e)
+    })
+    stage.addEventListener('pointerup', () => { dragging = false })
+    stage.addEventListener('pointercancel', () => { dragging = false })
+    stage.addEventListener('pointerleave', () => { if (!dragging) { glass.style.opacity = '0'; stage.style.transform = '' } })
+    stage.addEventListener('focus', () => this.moveFocus?.(.5, .5))
     setChildren(this.el,
       h('div', { class: 'lens-backdrop', onclick: () => this.hide() }),
       h('article', { class: 'lens-card' },
@@ -148,15 +173,37 @@ export class LensView {
         h('small', null, 'فحص بالعدسة'),
         h('h3', null, title),
         stage,
-        h('p', { class: 'lens-tip' }, 'حرّك صباعك أو الماوس على الصورة علشان تكبّر التفاصيل.'),
+        h('p', { class: 'lens-tip' }, 'اسحب العدسة أو حرّكها بمفاتيح الأسهم لتفحص الصورة؛ الفحص ما بيضيفش استنتاجات.'),
         h('p', { class: 'lens-note' }, h('b', null, 'ملاحظة المحقق: '), summary),
         h('p', { class: 'lens-detail' }, detail)))
     this.el.hidden = false
+    this.el.querySelector<HTMLButtonElement>('.lens-close')?.focus({ preventScroll: true })
   }
-  hide(): void { this.el.hidden = true }
+  hide(): void {
+    this.el.hidden = true
+    this.moveFocus = undefined
+    const trigger = this.trigger
+    this.trigger = undefined
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+  }
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
     if (e.code === 'Escape' || e.code === 'Enter') { this.hide(); return true }
+    const focusables = [...this.el.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')]
+    const active = document.activeElement
+    if (e.code === 'Tab' && focusables.length) {
+      if (e.shiftKey && active === focusables[0]) { focusables.at(-1)?.focus(); return true }
+      if (!e.shiftKey && active === focusables.at(-1)) { focusables[0].focus(); return true }
+    }
+    const delta = e.shiftKey ? 0.15 : 0.05
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code) && this.moveFocus) {
+      const stage = this.el.querySelector<HTMLElement>('.lens-stage')
+      if (stage && active !== stage) stage.focus({ preventScroll: true })
+      const x = Math.max(0, Math.min(1, this.lensX + (e.code === 'ArrowLeft' ? -delta : e.code === 'ArrowRight' ? delta : 0)))
+      const y = Math.max(0, Math.min(1, this.lensY + (e.code === 'ArrowUp' ? -delta : e.code === 'ArrowDown' ? delta : 0)))
+      this.moveFocus(x, y)
+      return true
+    }
     return false
   }
 }
@@ -242,7 +289,7 @@ export class TravelView {
 }
 
 // ---- "Last time" recap ----------------------------------------------------------------------------------------
-export type RecapData = { caseTitle: string; lastEvidence?: string; lastLetter?: string; question?: string; next?: string }
+export type RecapData = { caseTitle: string; discoveries: string[]; people: string[]; next?: string }
 export class RecapView {
   readonly el = h('div', { class: 'recap-layer', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'اللي فات' })
   private onDone?: () => void
@@ -255,10 +302,11 @@ export class RecapView {
       h('article', { class: 'help-card recap-card' },
         h('small', null, 'اللي فات'),
         h('h2', null, d.caseTitle),
+        d.discoveries.length > 0 && h('section', { class: 'recap-section' },
+          h('b', null, 'آخر ما وصلت له'), h('ul', { class: 'recap-list' }, d.discoveries.map(item => h('li', null, item)))),
+        d.people.length > 0 && h('p', { class: 'recap-people' }, h('b', null, 'قابلت: '), d.people.join('، ')),
         h('ul', { class: 'recap-list' },
-          h('li', null, h('b', null, d.lastEvidence ? 'آخر دليل: ' : 'آخر جواب: '), d.lastEvidence ?? d.lastLetter),
-          h('li', { class: 'recap-next' }, h('b', null, d.question ? 'السؤال المفتوح: ' : 'الخطوة الجاية: '),
-            d.question ?? d.next ?? 'راجع ملف القضية.')),
+          h('li', { class: 'recap-next' }, h('b', null, 'الهدف الظاهر: '), d.next ?? 'راجع ملف القضية.')),
         button))
     this.el.hidden = false
     button.focus()

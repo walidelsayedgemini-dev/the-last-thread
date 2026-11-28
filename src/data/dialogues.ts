@@ -348,8 +348,14 @@ const ragab: Dialogue = {
         { text: 'انت وشوقي بينكم إيه يا معلم؟', next: 'r_debt', when: { notFlags: ['ragab_trust'] } },
         { text: 'عم حسن شاف عربية شوقي. إنت عارف أكتر.', next: 'r_confront_right', when: { evidence: ['e_hassan_testimony'], notFlags: ['ragab_confronted'] }, present: 'e_hassan_testimony', confront: true },
         { text: 'شوفت الصورة القديمة دي؟', next: 'r_confront_wrong', when: { evidence: ['e_old_photo'], notFlags: ['ragab_confronted'] }, present: 'e_old_photo', confront: true },
+        { text: 'في الدفتر سطر لفت نظري… ممكن أراجعه معاك من غير ما أتهم حد؟', next: 'r_bill_question', when: { evidence: ['e_cafe_bill'] }, present: 'e_cafe_bill' },
         { text: 'متشكر يا معلم.', next: 'r_bye' },
       ],
+    },
+    r_bill_question: {
+      id: 'r_bill_question',
+      lines: [{ who: 'ragab', text: 'راجع براحتك يا باشا. أنا هافضل عند اللي اتكتب، وماعنديش كلمة أزوّدها.' }],
+      next: 'r_again',
     },
     r_life: {
       id: 'r_life',
