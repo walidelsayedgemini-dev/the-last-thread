@@ -579,7 +579,7 @@ body.investigation-active #ui::after { opacity: .025; animation: none; }
   .inv-objective-cta { grid-column: 2; justify-self: start; min-width: min(100%, 172px); }
   .inv-scene-caption span { max-width: 36ch; font-size: .67rem; }
   .inv-route-note { font-size: .64rem; }
-  .inv-mobile-nav { position: fixed; z-index: 14; inset-inline: 8px; bottom: calc(7px + var(--safe-b)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 5px; border: 1px solid #91afb032; background: #09141aee; box-shadow: 0 8px 30px #000a; backdrop-filter: blur(14px); }
+  .inv-mobile-nav { position: relative; z-index: 14; inset-inline: auto; bottom: auto; margin: 0 8px calc(7px + var(--safe-b)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 5px; border: 1px solid #91afb032; background: #09141aee; box-shadow: 0 8px 30px #000a; backdrop-filter: blur(14px); }
   .inv-mobile-nav.has-mail { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .inv-mobile-nav button { position: relative; min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 3px 1px; color: #9dafae; border: 1px solid transparent; background: transparent; font-size: .62rem; white-space: nowrap; }
   .inv-mobile-nav button.on { color: #eafffb; border-color: #65cbd054; background: linear-gradient(180deg, #17353b, #10242a); box-shadow: inset 0 2px var(--cyan); }
