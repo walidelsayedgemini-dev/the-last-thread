@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "store:shots": "node scripts/store-shots.mjs",
     "manus:build-source": "tsc --noEmit && vite build && node scripts/check-size.mjs",
     "android:add": "cap add android",
     "android:assets": "capacitor-assets generate --android --assetPath assets --iconBackgroundColor '#0a0807' --splashBackgroundColor '#0a0807'",

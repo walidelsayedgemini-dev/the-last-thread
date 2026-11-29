@@ -1,6 +1,7 @@
 node_modules/
 dist/
 shots/
+/.tmp/
 /.manus-webdev/preview-identity.json
 # Assets restored from assets.lock.json
 /assets/models/buildings/alex_building.glb

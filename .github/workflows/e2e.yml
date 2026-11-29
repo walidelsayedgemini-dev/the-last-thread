@@ -55,6 +55,9 @@ jobs:
           cat artifacts-preview.log
           exit 1
 
+      - name: Store screenshot QA
+        run: OUT=artifacts/store BASE=http://127.0.0.1:4173/ pnpm store:shots
+
       - name: QA tour
         run: mkdir -p artifacts/qa && BASE=http://127.0.0.1:4173/ node scripts/qa-tour.mjs artifacts/qa
 
