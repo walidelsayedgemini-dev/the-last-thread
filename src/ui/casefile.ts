@@ -83,10 +83,10 @@ export class CaseFileView {
   private expandedEvidence?: EvidenceId
 
   constructor(private readonly d: CaseFileDeps) {
-    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist' })
+    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist', 'aria-label': 'أقسام ملف القضية' })
     this.tabsHint = h('small', { class: 'cf-tab-scroll-hint', 'aria-hidden': true })
     this.tabsWrap = h('div', { class: 'cf-tabs-wrap' }, this.tabsEl, this.tabsHint)
-    this.pageEl = h('div', { class: 'cf-page' })
+    this.pageEl = h('div', { class: 'cf-page', id: 'cf-panel', role: 'tabpanel', tabindex: 0 })
     this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-label': 'ملف القضية' },
       h('div', { class: 'cf-folder' },
         h('header', { class: 'cf-head' },
@@ -97,6 +97,7 @@ export class CaseFileView {
     )
     window.addEventListener('resize', () => this.updateTabsOverflow(), { passive: true })
     this.tabsEl.addEventListener('scroll', () => this.updateTabsOverflow(), { passive: true })
+    this.tabsEl.addEventListener('keydown', e => this.onTabsKeydown(e as KeyboardEvent))
     onSwipe(this.pageEl, { left: () => this.swipeTab(1), right: () => this.swipeTab(-1), ignore: t => t instanceof Element && !!t.closest('.board, .board-wall, input, textarea, select') })
   }
 
@@ -191,9 +192,33 @@ export class CaseFileView {
     const next = tabs[tabs.indexOf(this.tab) + dir]
     if (next) { this.d.audio.play('paper'); this.setTab(next) }
   }
-  private setTab(tab: Tab): void {
+  private onTabsKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Tab') return
+    const target = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.cf-tab') : null
+    if (!target) return
+    const tabs = [...this.tabsEl.querySelectorAll<HTMLButtonElement>('.cf-tab')]
+    const index = tabs.indexOf(target)
+    if (index < 0 || tabs.length === 0) return
+    const rtl = getComputedStyle(this.tabsEl).direction === 'rtl'
+    const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight'
+    const backwardKey = rtl ? 'ArrowRight' : 'ArrowLeft'
+    let nextIndex = -1
+    if (e.key === forwardKey) nextIndex = (index + 1) % tabs.length
+    else if (e.key === backwardKey) nextIndex = (index - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') nextIndex = 0
+    else if (e.key === 'End') nextIndex = tabs.length - 1
+    else return
+    e.preventDefault()
+    const next = tabs[nextIndex]
+    const tab = next.dataset.tab as Tab | undefined
+    if (!tab) return
+    if (tab === this.tab) next.focus({ preventScroll: true })
+    else { this.d.audio.play('paper'); this.setTab(tab, true) }
+  }
+  private setTab(tab: Tab, restoreTabFocus = false): void {
     this.tab = tab
     this.render()
+    if (restoreTabFocus) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.focus({ preventScroll: true })
   }
 
   private render(): void {
@@ -209,10 +234,11 @@ export class CaseFileView {
       : TABS
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'board'
     setChildren(this.tabsEl, tabs.map(([id, label]) =>
-      h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.tab), 'aria-keyshortcuts': id === 'objectives' ? 'J' : undefined, onclick: () => { this.d.audio.play('ui'); this.setTab(id) } },
+      h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, id: `cf-tab-${id}`, 'data-tab': id, role: 'tab', 'aria-controls': 'cf-panel', 'aria-selected': String(id === this.tab), 'aria-keyshortcuts': id === 'objectives' ? 'J' : undefined, onclick: () => { this.d.audio.play('ui'); this.setTab(id, true) } },
         label, id === 'journal' && unread > 0 && h('span', { class: 'cf-tab-badge', 'aria-label': `${arabicDigits(unread)} صفحة جديدة` }, arabicDigits(unread)),
         id === 'letters' && mail > 0 && h('span', { class: 'cf-tab-badge mail', 'aria-label': `${arabicDigits(mail)} جواب جديد` }, arabicDigits(mail)),
         id === 'objectives' && h('kbd', null, 'J'))))
+    this.pageEl.setAttribute('aria-labelledby', `cf-tab-${this.tab}`)
     this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
     this.updateTabsOverflow()
     const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
