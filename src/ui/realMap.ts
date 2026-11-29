@@ -46,18 +46,22 @@ export class RealMap {
   private loaded = 0
   private failed = 0
   private current: PlaceId = 'zeinab_home'
-  private scope: 'district' | 'all' = 'district'
+  private scope: 'district' | 'all' = 'all'
   private reportedBad = false
   private readonly styleBtn: HTMLButtonElement
+  private readonly fitBtn: HTMLButtonElement
   private readonly scopeBtn: HTMLButtonElement
+  private fitFrame = 0
+  private fitGeneration = 0
 
   constructor(private readonly d: RealMapDeps) {
     this.canvas = h('div', { class: 'rm-canvas', role: 'application', 'aria-label': 'خريطة حقيقية للإسكندرية وأبيس' })
     this.styleBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleStyle() }, 'قمر صناعي')
-    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'اعرض الكل')
+    this.fitBtn = h('button', { class: 'rm-chip rm-fit', type: 'button', title: 'إعادة ضبط مركز وزوم الخريطة', onclick: () => this.scheduleFit() }, 'رجّعني لمكاني')
+    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'ركّز على المنطقة')
     this.el = h('div', { class: 'rm' },
       this.canvas,
-      h('div', { class: 'rm-bar' }, this.styleBtn, this.scopeBtn,
+      h('div', { class: 'rm-bar' }, this.styleBtn, this.fitBtn, this.scopeBtn,
         h('a', { class: 'rm-chip rm-gmaps', target: '_blank', rel: 'noopener noreferrer', href: googleMapsUrl(PLACES[this.current]) }, 'افتح في خرائط جوجل ↗')),
       h('p', { class: 'rm-note' }, 'القلعة والمكتبة والعمود والمحطات أماكن حقيقية بإحداثياتها. بيوت وقهوة عزبة ١٥ متخيَّلة جوه حي أبيس الحقيقي.'))
   }
@@ -139,14 +143,17 @@ export class RealMap {
   }
 
   private toggleScope(): void {
-    this.scope = this.scope === 'district' ? 'all' : 'district'
-    this.scopeBtn.textContent = this.scope === 'district' ? 'اعرض الكل' : 'ركّز على المنطقة'
-    this.fit()
+    this.scope = this.scope === 'all' ? 'district' : 'all'
+    this.scopeBtn.textContent = this.scope === 'all' ? 'ركّز على المنطقة' : 'اعرض الكل'
+    this.scheduleFit()
   }
 
-  private fit(): void {
+  private fit(): boolean {
     const map = this.map
-    if (!map) return
+    if (!map) return false
+    map.invalidateSize({ pan: false, animate: false })
+    const size = map.getSize()
+    if (size.x <= 0 || size.y <= 0) return false
     const here = PLACES[this.current]
     const pts = PLACE_LIST.filter(p => this.scope === 'all' || p.district === here.district).map(p => [p.mapPos.lat, p.mapPos.lng] as [number, number])
     // Only markers in the current scope live on the map; the other district would sit far off-screen.
@@ -159,6 +166,22 @@ export class RealMap {
     }
     map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: this.scope === 'all' ? 12 : 16, animate: false })
     this.declutter()
+    return true
+  }
+
+  /** Retry while the tab's layout is settling; never fit a zero-sized, hidden Leaflet container. */
+  private scheduleFit(): void {
+    if (this.fitFrame) cancelAnimationFrame(this.fitFrame)
+    const generation = ++this.fitGeneration
+    const retry = (remaining: number) => {
+      this.fitFrame = requestAnimationFrame(() => {
+        this.fitFrame = 0
+        if (generation !== this.fitGeneration) return
+        if (this.fit() || remaining <= 0) return
+        retry(remaining - 1)
+      })
+    }
+    retry(30)
   }
 
   /** Hide permanent labels that would pile on top of a label already shown (current place first). */
@@ -187,17 +210,12 @@ export class RealMap {
   /** Update the player's place and (re)size the map after the element has been attached. */
   show(current: PlaceId, hour: number): HTMLElement {
     this.hour = hour
-    const prevDistrict = PLACES[this.current].district
     this.current = current
-    const map = this.ensure()
+    this.ensure()
     for (const p of PLACE_LIST) this.markers.get(p.id)?.setIcon(this.icon(p, p.id === current))
     const link = this.el.querySelector<HTMLAnchorElement>('.rm-gmaps')
     if (link) link.href = googleMapsUrl(PLACES[current])
-    requestAnimationFrame(() => {
-      map.invalidateSize()
-      if (PLACES[current].district !== prevDistrict || !this.fitted) { this.fit(); this.fitted = true } else this.declutter()
-    })
+    this.scheduleFit()
     return this.el
   }
-  private fitted = false
 }

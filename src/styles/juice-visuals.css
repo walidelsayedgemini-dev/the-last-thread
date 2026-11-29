@@ -69,6 +69,7 @@ body.high-contrast .inv-scene-shade { opacity: .6; }
 .rm-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 .rm-chip { min-height: 40px; padding: 6px 14px; border: 1px solid #c9aa7877; background: #0b141a; color: var(--bone); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
 .rm-chip:hover { background: #c9aa7833; }
+.rm-chip.rm-fit { min-height: 34px; padding: 4px 10px; font-size: .82rem; }
 .rm-gmaps { border-color: #4285f4; color: #cfe0ff; }
 .rm-note { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.7; }
 .rm-icon-wrap { background: none; border: 0; }
