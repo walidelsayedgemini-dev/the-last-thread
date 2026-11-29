@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { endingLines } from '../src/data/endings'
 import { evaluateAchievements, type AchievementContext } from '../src/game/achievements'
-import { nextTutorialStep, TUTORIAL_STEPS } from '../src/ui/tutorial'
+import { isSuccessfulHintResult, nextTutorialStep, TUTORIAL_STEPS } from '../src/ui/tutorial'
 import { PROGRESS_VERSION, migrate } from '../src/services/profiles'
 
 const context = (patch: Partial<AchievementContext> = {}): AchievementContext => ({
@@ -18,6 +18,20 @@ describe('onboarding, endings, achievements', () => {
     expect(nextTutorialStep(0, 'inspect')).toBe(0)
     expect(nextTutorialStep(0, 'talk')).toBe(1)
     expect(nextTutorialStep(TUTORIAL_STEPS.length - 1, 'thread')).toBe(TUTORIAL_STEPS.length)
+  })
+
+  it('puts the actionable hint step before opening the case file', () => {
+    expect(TUTORIAL_STEPS.map(step => step.id)).toEqual(['talk', 'inspect', 'hint', 'casefile', 'travel', 'photo', 'thread'])
+    expect(TUTORIAL_STEPS.find(step => step.id === 'hint')?.selectors).toEqual([
+      '.inv-mobile-nav button[data-action="hint"]',
+      '.inv-actions button[data-action="hint"]',
+    ])
+  })
+
+  it('advances the hint step only when a usable hint was returned', () => {
+    expect(isSuccessfulHintResult(undefined)).toBe(false)
+    expect(isSuccessfulHintResult({ wait: 4 })).toBe(false)
+    expect(isSuccessfulHintResult({ text: 'بصّ على الأثر' })).toBe(true)
   })
 
   it('evaluates achievements without unlocking duplicates', () => {

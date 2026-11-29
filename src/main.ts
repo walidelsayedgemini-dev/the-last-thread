@@ -46,7 +46,7 @@ import { EVIDENCE_ART } from './ui/visualAssets'
 import { InvestigationView } from './ui/investigation'
 import { Shell } from './ui/shell'
 import { StoryDirector } from './ui/storyView'
-import { Tutorial } from './ui/tutorial'
+import { isSuccessfulHintResult, Tutorial } from './ui/tutorial'
 
 const SEED_FALLBACK: EventsDocument = { schemaVersion: 1, version: 0, events: [] }
 
@@ -569,7 +569,7 @@ async function boot(): Promise<void> {
     if (!session || !active || paused) return
     const cost = session.nextHintCost()
     const result = await session.hint()
-    tutorial.action('hint')
+    if (isSuccessfulHintResult(result)) tutorial.action('hint')
     if (!result) hud.toast('القضية اتقفلت، مفيش تلميحات.', 'info')
     else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
     else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
