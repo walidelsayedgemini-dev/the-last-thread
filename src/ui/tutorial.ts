@@ -7,8 +7,8 @@ export type TutorialStep = { id: TutorialAction; title: string; body: string; se
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { id: 'talk', title: 'كلّم الناس', body: 'ابدأ بمهدية: الوشوش اللي في المشهد شايلة نص الحقيقة. دوس عليها واتكلم معاها.', selectors: ['.inv-person', '.inv-stage'] },
   { id: 'inspect', title: 'بصّ على العلامة', body: 'دوس على دبوس المكان عشان تفحص الأثر وتسمع الحكاية.', selectors: ['.inv-pin.kind-inspect', '.inv-pin', '.inv-stage'] },
-  { id: 'casefile', title: 'افتح ملف القضية', body: 'من زر الملف شوف الأدلة والناس والخطوة الجاية.', selectors: ['.inv-file-btn', '.inv-header'] },
-  { id: 'hint', title: 'خد تلميح لو اتزنقت', body: 'زر التلميح يديك دفعة صغيرة. بس خلي بالك: التلميحات بتخصم من التقدير.', selectors: ['.inv-mobile-nav [data-action="hint"]', '.inv-actions [data-action="hint"]', '.inv-header'] },
+  { id: 'hint', title: 'خد تلميح لو اتزنقت', body: 'زر التلميح يديك دفعة صغيرة. بس خلي بالك: التلميحات بتخصم من التقدير.', selectors: ['.inv-mobile-nav button[data-action="hint"]', '.inv-actions button[data-action="hint"]'] },
+  { id: 'casefile', title: 'افتح ملف القضية', body: 'من زر الملف شوف الأدلة والناس والخطوة الجاية.', selectors: ['.inv-mobile-nav button[data-case-file]', '.inv-actions button[data-case-file]'] },
   { id: 'travel', title: 'اتنقّل بالخريطة', body: 'افتح الخريطة، اختار المكان، وبعدها اركب من الموقف عشان تعدّي بين أبيس وإسكندرية.', selectors: ['.inv-nav-btn:nth-child(2)', '.inv-mobile-nav button:nth-child(2)', '.inv-map-card:not(.here)', '.inv-header'] },
   { id: 'photo', title: 'صوّر اللي يهم', body: 'لما تلاقي حاجة تستاهل، دوس على دبوس الكاميرا وصوّرها.', selectors: ['.inv-pin.kind-photo', '.inv-pin', '.inv-stage'] },
   { id: 'thread', title: 'اربط الخيوط', body: 'على اللوحة دوس على دليل، وبعده دليل له علاقة بيه. كده الاستنتاج يظهر.', selectors: ['.pin-card:not(.ghost)', '.cf-folder'] },
@@ -17,6 +17,10 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
 export function nextTutorialStep(current: number, action: TutorialAction): number {
   if (current >= TUTORIAL_STEPS.length) return current
   return TUTORIAL_STEPS[current].id === action ? current + 1 : current
+}
+
+export function isSuccessfulHintResult(result: { text: string } | { wait: number } | undefined): boolean {
+  return !!result && 'text' in result && result.text.trim().length > 0
 }
 
 type TutorialDeps = { onComplete: (skipped: boolean) => void }
