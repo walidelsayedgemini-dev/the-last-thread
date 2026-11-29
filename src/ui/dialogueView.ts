@@ -166,6 +166,7 @@ export class DialogueView {
     this.currentLineRemembered = false
     this.typing = 0
     this.textEl.textContent = ''
+    this.hintEl.textContent = 'اضغط على الكلام أو Space / Enter / E لتسريع السطر.'
     this.hintEl.hidden = false
     setChildren(this.choicesEl)
     this.moreEl.hidden = true
@@ -229,10 +230,15 @@ export class DialogueView {
     if (lastLine && v && v.choices.length > 0) {
       setChildren(this.choicesEl, v.choices.map((c, i) => this.choiceButton(c, i)))
       this.moreEl.hidden = true
+      this.hintEl.hidden = true
       this.choicesEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
     } else {
       this.moreEl.hidden = false
       this.moreEl.textContent = lastLine && v?.finished ? 'إنهاء الحوار' : 'كمّل'
+      this.hintEl.textContent = lastLine && v?.finished
+        ? 'اضغط «إنهاء الحوار» أو Space / Enter / E للرجوع.'
+        : 'اضغط «كمّل» أو Space / Enter / E للمتابعة.'
+      this.hintEl.hidden = false
     }
   }
 

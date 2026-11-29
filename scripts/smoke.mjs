@@ -238,9 +238,16 @@ try {
   // ---- 2. Talk to a character, then use the map to reach the bus stop ----------------------------------------------
   await page.locator('.inv-person').first().click()
   await page.waitForSelector('.dialogue:not([hidden])', { timeout: 10_000 })
-  assert(await page.locator('.dlg-hint').isVisible(), 'dialogue did not explain how to finish a typing line')
+  const dialogueHint = page.locator('.dlg-hint')
+  const openingHint = (await dialogueHint.textContent())?.trim() ?? ''
+  assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(openingHint), 'dialogue did not explain how to continue')
   await page.locator('.dlg-text-wrap').click()
-  assert(await page.locator('.dlg-hint').isHidden(), 'dialogue hint remained after finishing the typing line')
+  const choicesVisible = await page.locator('.dlg-choice').count() > 0
+  if (choicesVisible) assert(await dialogueHint.isHidden(), 'dialogue hint should yield to visible choices')
+  else {
+    const nextHint = (await dialogueHint.textContent())?.trim() ?? ''
+    assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(nextHint), 'dialogue did not explain how to continue after the line')
+  }
   await page.waitForFunction(() => {
     const image = document.querySelector('.dlg-art.npc img')
     return image?.complete && image.naturalWidth > 0
