@@ -119,10 +119,15 @@ try {
       const svg = document.querySelector('.inv-map-svg')
       const cards = [...document.querySelectorAll('.inv-map-card')].map(el => el.getBoundingClientRect())
       const overlaps = cards.some((a, i) => cards.slice(i + 1).some(b => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)))
-      return { svgDisplay: svg ? getComputedStyle(svg).display : 'missing', count: cards.length, tooSmall: cards.some(r => r.width < 44 || r.height < 44), overlaps }
+      const map = document.querySelector('.inv-map')?.getBoundingClientRect()
+      const navEl = document.querySelector('.inv-mobile-nav')
+      const nav = navEl?.getBoundingClientRect()
+      const navVisible = !!navEl && getComputedStyle(navEl).display !== 'none'
+      const navOverlap = !!map && !!nav && navVisible && map.bottom > nav.top + 1
+      return { svgDisplay: svg ? getComputedStyle(svg).display : 'missing', count: cards.length, tooSmall: cards.some(r => r.width < 44 || r.height < 44), overlaps, navVisible, navOverlap, mapBottom: map?.bottom, navTop: nav?.top }
     })
-    assert(mapTargets.svgDisplay === 'none' && mapTargets.count > 0 && !mapTargets.tooSmall && !mapTargets.overlaps,
-      `map touch targets overlap or are too small at ${width}px: ${JSON.stringify(mapTargets)}`)
+    assert(mapTargets.svgDisplay === 'none' && mapTargets.count > 0 && !mapTargets.tooSmall && !mapTargets.overlaps && mapTargets.navVisible && !mapTargets.navOverlap,
+      `map touch targets overlap or the mobile dock covers the map at ${width}px: ${JSON.stringify(mapTargets)}`)
   }
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.evaluate(() => window.__ltt.investigation.setTab('scene'))
