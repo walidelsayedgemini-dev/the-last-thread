@@ -144,6 +144,86 @@ try {
   assert((await snap(page)).tab === 'scene', 'the objective CTA did not keep the player on the target scene')
   assert((await snap(page)).place === 'mahmoud_house', 'the objective CTA did not take the player to the objective scene')
   assert(await page.locator('.inv-guide').count() === 1, 'the objective guide is missing at the objective scene')
+
+  // The real Leaflet map must refit after a user has zoomed/panned away and reopens its tab.
+  const tilePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
+  await page.locator('.inv-nav-btn').nth(1).click()
+  await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
+  const mapScope = page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' })
+  assert(await mapScope.count() === 1, 'the real map should start in show-all scope and offer a regional focus')
+  const allMarkers = await page.locator('.rm-canvas .leaflet-marker-icon').count()
+  const markerVisible = () => page.evaluate(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  })
+  assert(allMarkers > 5 && await markerVisible(), `show-all map did not display places around Mahmoud’s house (${allMarkers} markers)`)
+  await mapScope.click()
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).waitFor({ state: 'visible' })
+  await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length < count, allMarkers)
+  assert(await page.locator('.rm-canvas .leaflet-marker-icon').count() < allMarkers, 'regional focus did not narrow the visible marker set')
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).click()
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).waitFor({ state: 'visible' })
+  await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length === count, allMarkers)
+
+  const panMapAway = async () => {
+    const box = await page.locator('.rm-canvas').boundingBox()
+    assert(box, 'real map canvas has no visible size')
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(0, -600)
+    await page.waitForTimeout(180)
+    for (let i = 0; i < 3 && await markerVisible(); i += 1) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * .9, box.y + box.height * .72, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(180)
+    }
+  }
+  await panMapAway()
+  assert(!await markerVisible(), 'zoom-and-pan test did not move the current place out of view')
+
+  const fitButton = page.locator('.rm-bar .rm-fit')
+  assert(await fitButton.textContent() === 'رجّعني لمكاني', 'the real map is missing the reset-to-location control')
+  await page.evaluate(() => {
+    const canvas = document.querySelector('.rm-canvas')
+    if (!canvas) throw new Error('real map canvas is missing')
+    canvas.style.setProperty('width', '0px', 'important')
+    canvas.style.setProperty('height', '0px', 'important')
+    canvas.style.setProperty('min-height', '0px', 'important')
+    canvas.style.setProperty('border', '0px', 'important')
+    const zero = canvas.getBoundingClientRect().width === 0 && canvas.getBoundingClientRect().height === 0
+    document.querySelector('.rm-fit')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    window.setTimeout(() => { canvas.style.removeProperty('width'); canvas.style.removeProperty('height'); canvas.style.removeProperty('min-height'); canvas.style.removeProperty('border') }, 100)
+    return zero
+  }).then(zero => assert(zero, 'real map zero-size retry regression did not create a zero-sized container'))
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker || !canvas.width || !canvas.height) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  }, null, { timeout: 5_000 })
+  await panMapAway()
+  assert(!await markerVisible(), 'second pan did not move the current place out of view before reopening')
+  await page.locator('.inv-nav-btn').first().click()
+  await page.locator('.inv-nav-btn').nth(1).click()
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 10_000 })
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker || !canvas.width || !canvas.height) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  }, null, { timeout: 5_000 })
+  assert(await markerVisible(), 'reopening the real-map tab did not refit the current place after panning away')
+  assert(await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).count() === 1, 'reopened real map did not default to show-all scope')
+  await page.evaluate(() => window.__ltt.investigation.setTab('scene'))
+
   await page.evaluate(() => window.__ltt.selectPlace('zeinab_home'))
   await page.waitForFunction(() => window.__ltt.investigation.currentPlace === 'zeinab_home')
   await page.locator('.inv-people').first().waitFor({ state: 'visible', timeout: 5_000 })

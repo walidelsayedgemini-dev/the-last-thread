@@ -1,6 +1,7 @@
-const CACHE_NAME = 'ltt-cache-v3'
+const CACHE_NAME = 'ltt-cache-v4'
 // Runtime cache: scene art, voice clips (including audio/voice/), music and fonts enter when requested.
 const ASSET_CACHE = /\/(?:assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[^/]+|audio\/(?:voice\/)?[^/]+\.(?:mp3|ogg|wav)|fonts\/[^/]+\.woff2)$/
+const SCRIPT_ASSET = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.js$/i
 
 function isSingleByteRange(header) {
   return /^bytes=(?:\d*-[0-9]+|[0-9]+-\d*)$/i.test(header)
@@ -66,6 +67,21 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  if (SCRIPT_ASSET.test(url.pathname)) {
+    event.respondWith(caches.open(CACHE_NAME).then(async cache => {
+      let response
+      try {
+        response = await fetch(request)
+      } catch {
+        return await cache.match(request) ?? Response.error()
+      }
+      if (response.ok) {
+        try { await cache.put(request, response.clone()) } catch { /* return fresh JS even if storage is full */ }
+      }
+      return response
+    }))
+    return
+  }
   if (ASSET_CACHE.test(url.pathname)) {
     const rangeHeader = request.headers.get('range')
     if (rangeHeader && !isSingleByteRange(rangeHeader)) {
