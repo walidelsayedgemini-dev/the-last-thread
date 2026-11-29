@@ -613,11 +613,18 @@ export class InvestigationView {
   private mobileNav(s: Session): HTMLElement {
     const found = s.state.evidence.size
     const mail = this.d.mailCount ? this.d.mailCount() : 0
+    const unreadMail = mail === 1
+      ? `${arabicDigits(mail)} جواب غير مقروء`
+      : `${arabicDigits(mail)} جوابات غير مقروءة`
     return h('nav', { class: `inv-mobile-nav${mail > 0 ? ' has-mail' : ''}`, 'aria-label': 'اختصارات التحقيق' },
       h('button', { class: this.tab === 'scene' ? 'on' : '', 'aria-pressed': String(this.tab === 'scene'), onclick: () => this.setTab('scene') }, h('span', { class: 'ico', 'aria-hidden': true }, '◉'), h('span', null, 'المشهد')),
       h('button', { class: this.tab === 'map' ? 'on' : '', 'aria-pressed': String(this.tab === 'map'), onclick: () => this.setTab('map') }, h('span', { class: 'ico', 'aria-hidden': true }, '◫'), h('span', null, 'الخريطة')),
       h('button', { class: 'inv-file-btn', 'data-case-file': '', onclick: this.d.onCaseFile }, h('span', { class: 'ico', 'aria-hidden': true }, '▤'), h('span', null, 'الملف'), found > 0 && h('em', { class: 'inv-badge' }, arabicDigits(found))),
-      mail > 0 && h('button', { class: 'inv-file-btn', onclick: this.d.onMail }, h('span', { class: 'ico', 'aria-hidden': true }, '✉'), h('span', null, 'الجوابات'), h('em', { class: 'inv-badge' }, arabicDigits(mail))),
+      mail > 0 && h('button', { class: 'inv-file-btn inv-mail-btn', 'aria-label': 'الجوابات', 'aria-describedby': 'inv-mobile-mail-count', onclick: this.d.onMail },
+        h('span', { class: 'ico', 'aria-hidden': true }, '✉'),
+        h('span', { class: 'inv-mail-label' }, 'الجوابات'),
+        h('span', { class: 'inv-mail-short', 'aria-hidden': 'true' }, 'جواب'),
+        h('em', { id: 'inv-mobile-mail-count', class: 'inv-badge', 'aria-label': unreadMail }, arabicDigits(mail))),
       h('button', { 'data-action': 'hint', onclick: this.d.onHint }, h('span', { class: 'ico', 'aria-hidden': true }, '✦'), h('span', null, 'تلميح')),
       h('button', { onclick: this.d.onPause }, h('span', { class: 'ico', 'aria-hidden': true }, '☰'), h('span', null, 'القائمة')))
   }

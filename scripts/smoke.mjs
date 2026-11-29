@@ -319,6 +319,34 @@ try {
   await page.waitForFunction(() => window.__ltt.session.state.evidence.has('e_thread_door'), null, { timeout: 10_000 })
   assert((await snap(page)).evidence >= 1, 'the hotspot did not add evidence')
   assert((await page.locator('.inv-chips').textContent()).includes('خيط أحمر'), 'the scene did not show recovered evidence')
+  await page.setViewportSize({ width: 320, height: 780 })
+  const narrowMailButton = page.locator('.inv-mobile-nav.has-mail .inv-mail-btn')
+  await narrowMailButton.waitFor({ state: 'visible', timeout: 5_000 })
+  const narrowMail = await narrowMailButton.evaluate(button => {
+    const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width } }
+    const label = button.querySelector('.inv-mail-label')
+    const short = button.querySelector('.inv-mail-short')
+    const badge = button.querySelector('.inv-badge')
+    return {
+      ariaLabel: button.getAttribute('aria-label'), descriptionId: button.getAttribute('aria-describedby'),
+      description: document.getElementById(button.getAttribute('aria-describedby') ?? '')?.getAttribute('aria-label'),
+      nav: rect(button.closest('.inv-mobile-nav')), button: rect(button), fullLabelDisplay: getComputedStyle(label).display,
+      fullLabelText: label.textContent, shortDisplay: getComputedStyle(short).display, shortText: short.textContent,
+      shortHidden: short.getAttribute('aria-hidden'), shortRect: rect(short), badge: rect(badge),
+      documentOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }
+  })
+  assert(narrowMail.ariaLabel === 'الجوابات' && narrowMail.description === '١ جواب غير مقروء', `screen-reader mail name or unread count is incomplete: ${JSON.stringify(narrowMail)}`)
+  assert(narrowMail.fullLabelDisplay === 'none' && narrowMail.fullLabelText === 'الجوابات' && narrowMail.shortDisplay !== 'none' && narrowMail.shortText === 'جواب' && narrowMail.shortHidden === 'true', `320px mail label did not use the compact visual form: ${JSON.stringify(narrowMail)}`)
+  assert(narrowMail.shortRect.left >= narrowMail.button.left && narrowMail.shortRect.right <= narrowMail.button.right && narrowMail.badge.left >= narrowMail.button.left && narrowMail.badge.right <= narrowMail.button.right && !narrowMail.documentOverflow, `320px mail action or badge overflows its touch target: ${JSON.stringify(narrowMail)}`)
+  assert(await page.getByRole('navigation', { name: 'اختصارات التحقيق' }).getByRole('button', { name: 'الجوابات', description: '١ جواب غير مقروء' }).count() === 1, 'the compact mail action does not expose the full accessible name and unread count')
+  await page.screenshot({ path: `${out}/05-mail-320.png` })
+  await narrowMailButton.click()
+  assert(await page.locator('.casefile .cf-tab[data-tab="letters"][aria-selected="true"]').count() === 1, 'the 320px mail button did not open the answers tab')
+  await page.locator('.casefile .cf-tab[data-tab="board"]').click()
+  await page.keyboard.press('Escape')
+  await page.locator('.casefile').waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.locator('.inv-header [data-case-file]').click()
   await page.waitForSelector('.casefile:not([hidden])', { timeout: 5_000 })
   assert((await page.locator('.cf-folder').textContent()).includes('خيط أحمر على الباب'), 'the evidence was not added to the case file')
