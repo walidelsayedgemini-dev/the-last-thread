@@ -448,6 +448,8 @@ try {
   const pauseCopy = await page.locator('.controls').textContent()
   assert(/الخريطة/.test(pauseCopy) && !/WASD|كاميرا|زاوية الكاميرا/.test(pauseCopy), 'pause menu still gives obsolete 3D controls')
   await page.evaluate(() => window.__ltt.shell.go('settings', 'pause'))
+  const updateNotice = page.locator('.settings-update-note')
+  assert(await updateNotice.getAttribute('role') === 'note' && /تحديث جديد.*أحدث APK/.test(await updateNotice.textContent()), 'Android APK manual-update notice is missing')
   const normalFontSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
   await page.locator('.size-opt[data-size="large"]').click()
   const largeFontSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
