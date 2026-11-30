@@ -630,3 +630,49 @@ details summary { cursor: pointer; color: var(--gold); }
   .board-single-hint { left: 190px; width: 132px; padding: 7px; }
 }
 @media (max-height: 520px) { .dlg-text { min-height: 2.6em; font-size: 1rem; } .narration { bottom: 120px; } .hint-bubble { top: 70px; } }
+
+/* ---- App settings: clear groups, in-place controls and narrow-screen comfort ---- */
+.settings-heading > small { color: var(--gold); font-weight: 700; }
+.settings-heading h2 { margin: 4px 0 8px; }
+.settings-status { color: var(--muted); font-size: .88rem; line-height: 1.7; margin: 0 0 18px; min-height: 1.7em; }
+.settings-group { min-width: 0; margin: 0 0 20px; padding: 14px 16px 16px; border: 1px solid var(--line); background: #ffffff03; }
+.settings-group legend { padding: 0 9px; color: var(--gold); font-size: 1.1rem; font-weight: 800; }
+.settings-group-note, .settings-audio-note { color: var(--muted); font-size: .85rem; line-height: 1.8; margin: 0 0 12px; overflow-wrap: anywhere; }
+.settings .grid { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px 20px; }
+.settings .set { min-width: 0; }
+.settings-slider-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.settings-volume { color: var(--bone); font-weight: 800; font-variant-numeric: tabular-nums; min-width: 3em; text-align: end; }
+.settings input[type='range'], .settings select, .settings input[type='url'], .settings button, .settings-services summary { min-height: 44px; }
+.settings input[type='url'] { font-size: max(16px, .9rem); }
+.settings-toggle-copy { min-width: 0; display: grid; gap: 3px; }
+.settings-toggle-copy b { font-size: .92rem; font-weight: 600; color: var(--bone); }
+.settings-toggle-copy small { font-size: .78rem; line-height: 1.6; }
+.settings .settings-toggle { margin: 10px 0; }
+.settings-audio-note { margin: 10px 0; }
+.settings-reading-preview { padding: 12px 14px; margin: 14px 0; border-inline-start: 3px solid var(--gold); background: #0005; }
+.settings-reading-preview small { display: block; color: var(--gold); font-size: .76rem; margin-bottom: 6px; }
+.settings-reading-preview b { color: var(--bone); font-size: 1.1rem; }
+.settings-reading-preview p { color: var(--bone); font-size: 1rem; line-height: 1.9; margin: 6px 0 0; }
+.settings .settings-tutorial { min-width: 0; padding: 12px; }
+.settings .settings-tutorial p { flex: 1 1 180px; min-width: 0; }
+.settings .settings-tutorial .btn { max-width: 100%; }
+.settings-services { margin-top: 10px; }
+.settings-services summary { display: flex; align-items: center; }
+.settings-service { margin: 14px 0; gap: 8px; }
+.settings-service input[aria-invalid='true'] { border-color: var(--red-hot); }
+.settings-field-error { color: var(--red-hot); font-size: .8rem; line-height: 1.7; }
+.settings-footer { display: grid; gap: 12px; }
+.settings-footer .btn { min-width: 0; width: 100%; }
+.settings-footer .back { margin-top: 4px; }
+.settings-reset-confirm { padding: 12px; border: 1px solid var(--gold); background: #0005; }
+.settings-reset-confirm p { margin: 0 0 12px; line-height: 1.8; font-size: .9rem; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.settings-actions .btn { flex: 1 1 180px; }
+.settings button:focus-visible, .settings input:focus-visible, .settings select:focus-visible, .settings summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 560px) {
+  .settings { padding: 20px 12px; padding-bottom: max(20px, var(--safe-b)); max-height: 96svh; }
+  .settings-group { padding: 12px 10px; margin-bottom: 18px; }
+  .settings .size-options { gap: 6px; }
+  .settings .size-opt { flex: 1 1 68px; min-width: 0; padding-inline: 6px; }
+  .settings-test-sound { width: 100%; min-width: 0; }
+}

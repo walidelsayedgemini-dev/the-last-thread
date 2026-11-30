@@ -97,8 +97,7 @@ async function boot(): Promise<void> {
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted, d.ambientVolume, d.voiceVolume, d.voiceEnabled)
     // Read-aloud runs on Web Speech, outside the Web Audio buses, so it gets the same volume/mute
     // settings and ducks the bed while it speaks.
-    configureSpeech({ volume: () => d.voiceVolume, muted: () => d.muted, duck: on => audio.setSpeechDuck(on) })
-    if (d.muted) speech.stop()
+    configureSpeech({ volume: () => d.voiceVolume, muted: () => d.muted, enabled: () => d.voiceEnabled, duck: on => audio.setSpeechDuck(on) })
     document.body.classList.toggle('reduced-motion', d.reducedMotion)
     document.body.classList.toggle('clear-font', d.clearFont)
     document.body.classList.toggle('simple', d.simpleMode)

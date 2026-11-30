@@ -69,7 +69,25 @@ function defaultSettings(): Settings {
 
 const num = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
-const url = (v: unknown) => (typeof v === 'string' && /^https?:\/\//i.test(v.trim()) ? v.trim().slice(0, 300) : '')
+
+/** Service requests may include case context: never send it over cleartext or credential URLs. */
+export function serviceUrl(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 300) return ''
+  try {
+    const parsed = new URL(value.trim())
+    // A secret can use any query parameter name; keep endpoint URLs query-free rather than guess.
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.hash || parsed.search) return ''
+    return parsed.href.length <= 300 ? parsed.href : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Reset comfort preferences only; preserve onboarding, optional services and privacy consent. */
+export function defaultPreferences(): Omit<Settings, 'version' | 'helpSeen' | 'hintEndpoint' | 'eventsUrl' | 'crashReportsEnabled'> {
+  const { version: _version, helpSeen: _help, hintEndpoint: _hint, eventsUrl: _events, crashReportsEnabled: _crash, ...preferences } = defaultSettings()
+  return preferences
+}
 
 /** Parse untrusted stored JSON into valid settings (pure; unit tested). */
 export function parseSettings(raw: string | null): Settings {
@@ -97,8 +115,8 @@ export function parseSettings(raw: string | null): Settings {
     simpleMode: d.simpleMode !== false,
     highContrast: d.highContrast === true,
     helpSeen: d.helpSeen === true,
-    hintEndpoint: url(d.hintEndpoint),
-    eventsUrl: url(d.eventsUrl),
+    hintEndpoint: serviceUrl(d.hintEndpoint),
+    eventsUrl: serviceUrl(d.eventsUrl),
     textScale: num(d.textScale, base.textScale, 0.85, 1.4),
     dialogueSpeed: d.dialogueSpeed === 'slow' || d.dialogueSpeed === 'fast' || d.dialogueSpeed === 'instant' ? d.dialogueSpeed : 'normal',
     crashReportsEnabled: d.crashReportsEnabled === true,

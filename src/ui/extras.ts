@@ -12,6 +12,8 @@ type SpeechSettings = {
   volume: () => number
   /** When the game is muted, read-aloud stays silent too. */
   muted: () => boolean
+  /** Whether browser read-aloud is enabled independently of the game mute state. */
+  enabled?: () => boolean
   /** Duck the ambience/music while the browser voice is speaking. */
   duck?: (on: boolean) => void
 }
@@ -19,6 +21,7 @@ let speechSettings: SpeechSettings = { volume: () => 1, muted: () => false }
 /** Web Speech sits outside the Web Audio graph, so the game hands it its own volume/mute state. */
 export function configureSpeech(settings: SpeechSettings): void {
   speechSettings = settings
+  if (speechSettings.enabled?.() === false || speechSettings.muted() || speechSettings.volume() <= 0) speech.stop()
 }
 
 export const speech = {
@@ -36,7 +39,7 @@ export const speech = {
   speak(text: string, onEnd?: () => void): void {
     if (!this.supported()) return
     const volume = Math.min(1, Math.max(0, speechSettings.volume()))
-    if (speechSettings.muted() || volume <= 0) { onEnd?.(); return }
+    if (speechSettings.enabled?.() === false || speechSettings.muted() || volume <= 0) { onEnd?.(); return }
     window.speechSynthesis.cancel()
     const u = new SpeechSynthesisUtterance(text.replace(/[«»…]/g, ' '))
     const voices = window.speechSynthesis.getVoices()
