@@ -19,6 +19,7 @@ function cleanup() {
 }
 async function fail(msg) {
   console.error(`smoke: FAIL — ${msg}`)
+  await browser?.contexts().at(-1)?.pages().at(-1)?.screenshot({ path: `${out}/failure.png` }).catch(() => {})
   await browser?.close().catch(() => {})
   cleanup()
   process.exit(1)
@@ -34,11 +35,12 @@ async function waitForServer() {
   throw new Error('preview server did not start')
 }
 
-async function open(context, errors, query) {
+async function open(context, errors, query, prepare) {
   const page = await context.newPage()
   page.on('console', m => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', e => errors.push(String(e)))
   page.on('response', r => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url()}`))
+  await prepare?.(page)
   await page.goto(base + query)
   await page.waitForFunction(() => window.__ltt?.session || document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 60_000 })
   return page
@@ -70,6 +72,7 @@ try {
   const errors = []
 
   // ---- 1. Main menu and the active 2D scene -------------------------------------------------------------------------
+  if (!process.env.SMOKE_MOBILE_ONLY) {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-EG' })
   const title = await open(desktop, errors, '')
   await title.waitForFunction(() => document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 30_000 })
@@ -473,6 +476,21 @@ try {
   await page.locator('.inv-d-open').click()
   await page.waitForSelector('.casefile:not([hidden])')
   assert(await page.locator('.pin-card-art').count() === 3, 'collected evidence images are missing from the thread board')
+  const dragClue = page.locator('.pin-card[data-evidence-id="e_survey_book"]')
+  const dragStart = await dragClue.boundingBox()
+  const oldLeft = await dragClue.evaluate(el => parseFloat(el.style.left))
+  assert(dragStart, 'desktop drag clue has no visible size')
+  await page.mouse.move(dragStart.x + dragStart.width / 2, dragStart.y + dragStart.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(dragStart.x + dragStart.width / 2 + 18, dragStart.y + dragStart.height / 2 + 12, { steps: 4 })
+  await page.mouse.up()
+  assert(await dragClue.evaluate(el => parseFloat(el.style.left)) > oldLeft, 'optional desktop card drag no longer works')
+  assert(await page.locator('.pin-card[aria-pressed="true"]').count() === 0, 'desktop dragging accidentally selected a clue')
+  await dragClue.focus()
+  await page.keyboard.press('Enter')
+  assert(await dragClue.getAttribute('aria-pressed') === 'true', 'keyboard no longer selects the first clue')
+  await page.keyboard.press('Escape')
+  assert(await page.locator('.casefile').isVisible() && await page.locator('.pin-card[aria-pressed="true"]').count() === 0, 'keyboard cancel should leave the board open')
   await page.screenshot({ path: `${out}/05d-photo-board.png` })
   await page.locator('.cf-close').click()
 
@@ -543,11 +561,24 @@ try {
   assert(nighttimeGate, 'the night-only office hotspot did not open at 22:00')
   await night.close()
   await desktop.close()
+  }
 
   // ---- 6. Phone layout and touch-friendly 2D navigation ------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
-  const mobile = await open(phone, errors, '?autostart=story')
+  let initialBytes = 0
+  const initialAudio = []
+  let network
+  const mobile = await open(phone, errors, '?autostart=story', async page => {
+    network = await phone.newCDPSession(page)
+    await network.send('Network.enable')
+    network.on('Network.dataReceived', event => { initialBytes += event.encodedDataLength })
+    page.on('request', request => { if (/\.(mp3|ogg|wav)(?:\?|$)/.test(request.url())) initialAudio.push(request.url()) })
+  })
   await mobile.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
+  await mobile.waitForTimeout(2500)
+  console.log(`smoke: phone initial network ${(initialBytes / 1024).toFixed(0)} KiB; audio ${[...new Set(initialAudio)].map(url => new URL(url).pathname).join(', ')}`)
+  assert(new Set(initialAudio).size <= 1, 'initial scene preloads unrelated music or voice clips')
+  await network.detach()
   const mobileNav = await mobile.locator('.inv-mobile-nav').evaluate(el => getComputedStyle(el).display)
   assert(mobileNav === 'grid', 'mobile investigation navigation is not visible')
   assert(await mobile.locator('.inv-mobile-nav button.on').count() === 1, 'the mobile dock does not mark its active page')
@@ -562,12 +593,145 @@ try {
   await mobile.keyboard.press('Escape')
   await openMap(mobile)
   await mobile.screenshot({ path: `${out}/09-phone-map.png` })
+
+  // A compact guide keeps destination + action reachable even when details are folded.
+  await mobile.evaluate(() => window.__ltt.investigation.setTab('scene'))
+  for (const viewport of [
+    { width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 },
+    { width: 568, height: 320 }, { width: 844, height: 390 }, { width: 1024, height: 768 },
+  ]) {
+    console.log(`smoke: mobile viewport ${viewport.width}×${viewport.height}`)
+    await mobile.setViewportSize(viewport)
+    await mobile.locator('.inv-guide-toggle').tap()
+    await mobile.waitForFunction(() => document.querySelector('.inv-guide-toggle')?.getAttribute('aria-expanded') === 'false')
+    const goalAction = mobile.locator('.inv-guide .inv-guide-go').first()
+    assert(await goalAction.isVisible(), `folded guide lost its action at ${viewport.width}×${viewport.height}`)
+    const layout = await mobile.evaluate(() => {
+      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height } }
+      const guide = box(document.querySelector('.inv-guide'))
+      const stage = box(document.querySelector('.inv-stage'))
+      const buttons = [...document.querySelectorAll('.inv-guide button')].map(box)
+      const location = document.querySelector('.inv-guide-location')
+      const people = [...document.querySelectorAll('.inv-person')].map(box)
+      const pins = [...document.querySelectorAll('.inv-pin')].map(box)
+      return { guide, stage, buttons, location: location?.textContent,
+        overflow: document.documentElement.scrollWidth > innerWidth + 2,
+        pinsCovered: pins.some(p => p.l < guide.r && p.r > guide.l && p.t < guide.b && p.b > guide.t),
+        peopleCoverPins: pins.some(p => people.some(person => p.l < person.r && p.r > person.l && p.t < person.b && p.b > person.t)),
+      }
+    })
+    assert(!layout.overflow && layout.guide.l >= -1 && layout.guide.r <= viewport.width + 1 && layout.guide.b <= layout.stage.b + 1,
+      `guide leaves viewport at ${viewport.width}×${viewport.height}: ${JSON.stringify(layout)}`)
+    assert(layout.buttons.every(b => b.w >= 44 && b.h >= 44), `guide touch target below 44px: ${JSON.stringify(layout)}`)
+    assert(layout.location?.trim().length > 0, `folded guide lost the destination at ${viewport.width}×${viewport.height}`)
+    assert(!layout.pinsCovered, `folded guide covers a scene pin: ${JSON.stringify(layout)}`)
+    assert(!layout.peopleCoverPins, `standees cover a scene pin: ${JSON.stringify(layout)}`)
+    await mobile.locator('.inv-guide-toggle').tap()
+    await mobile.waitForFunction(() => document.querySelector('.inv-guide-toggle')?.getAttribute('aria-expanded') === 'true')
+  }
+  await mobile.setViewportSize({ width: 390, height: 844 })
+
+  // Use an independent, empty in-memory player so earlier smoke interactions cannot leave a recap/modal open.
+  const onboardingContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
+  const onboarding = await open(onboardingContext, errors, '?autostart=story&tutorial=0')
+  await onboarding.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden)
+  const cleanStart = await onboarding.evaluate(() => ({ evidence: window.__ltt.session.state.evidence.size, recapOpen: window.__ltt.recap.open }))
+  assert(cleanStart.evidence === 0 && !cleanStart.recapOpen, `new-player test did not start clean: ${JSON.stringify(cleanStart)}`)
+  const onboardingStart = Date.now()
+  await onboarding.evaluate(() => {
+    const { session, shell, settings } = window.__ltt
+    settings.update({ reducedMotion: true })
+    session.progress.tutorial.completed = false
+    shell.showIntro(session)
+  })
+  await onboarding.locator('.intro-actions .primary').tap()
+  await onboarding.waitForFunction(() => window.__ltt.investigation.currentPlace === 'mahmoud_house')
+  assert(await onboarding.locator('.inv-guide').count() === 1, 'new player has competing objective guides')
+  assert(!await onboarding.evaluate(() => window.__ltt.recap.open), 'a recap unexpectedly covers the fresh-player scene')
+  await onboarding.getByRole('button', { name: 'افحص: الخيط على الباب', exact: true }).tap()
+  await onboarding.waitForFunction(() => window.__ltt.session.state.evidence.has('e_thread_door'))
+  await onboarding.locator('.inv-opening-evidence').waitFor({ state: 'visible' })
+  assert(await onboarding.locator('.inv-opening-evidence').isVisible(), 'first clue has no visible confirmation')
+  await onboarding.locator('.inv-guide-go').filter({ hasText: 'روح' }).first().tap()
+  await onboarding.waitForFunction(() => window.__ltt.investigation.currentPlace === 'zeinab_home')
+  assert(await onboarding.locator('.inv-person').first().isVisible(), 'new player has no reachable witness')
+  await onboarding.locator('.inv-person').first().tap()
+  await onboarding.waitForSelector('.dialogue:not([hidden])')
+  for (let i = 0; i < 10 && await onboarding.locator('.dlg-choice').count() === 0; i++) {
+    await onboarding.locator('.dlg-text-wrap').tap()
+    await onboarding.waitForTimeout(80)
+  }
+  assert(await onboarding.locator('.dlg-choice').count() > 0, 'opening conversation never offers a real choice')
+  const spareKeyChoice = onboarding.locator('.dlg-choice').filter({ hasText: 'محتاج أدخل بيته' }).first()
+  assert(await spareKeyChoice.count() === 1, 'the first conversation does not offer the real spare-key path')
+  await spareKeyChoice.tap()
+  await onboarding.keyboard.press('Escape')
+  await onboarding.waitForFunction(() => document.querySelector('.dialogue')?.hidden)
+  assert(await onboarding.evaluate(() => window.__ltt.session.state.flags.has('has_key')), 'early conversation did not grant the real key')
+  assert(await onboarding.evaluate(() => window.__ltt.session.progress.stats.hints) === 0, 'onboarding forced a paid hint')
+  assert(Date.now() - onboardingStart < 120_000, 'basic new-player actions exceeded the two-minute test window')
+  await onboarding.screenshot({ path: `${out}/10-onboarding.png` })
+  await onboardingContext.close()
+
+  // Tap selection must not be confused with scrolling, and each attempt labels both clues.
+  await mobile.evaluate(() => {
+    const { session } = window.__ltt
+    session.engine.apply(['e_thread_door', 'e_survey_book', 'e_boundary_stone', 'e_microbus_ticket'].map(id => ({ type: 'evidence', id })))
+  })
+  await mobile.locator('.inv-mobile-nav [data-case-file]').tap()
+  await mobile.locator('.cf-tab[data-tab="board"]').tap()
+  const clue = id => mobile.locator(`.pin-card[data-evidence-id="${id}"]`)
+  await clue('e_boundary_stone').scrollIntoViewIfNeeded()
+  const swipeBox = await clue('e_boundary_stone').boundingBox()
+  assert(swipeBox, 'touch-scroll clue is not visible')
+  const touch = await phone.newCDPSession(mobile)
+  const point = { x: swipeBox.x + swipeBox.width / 2, y: swipeBox.y + swipeBox.height / 2 }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  for (let i = 1; i <= 5; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y - i * 12 }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+  assert(await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'a scrolling swipe selected a clue')
+  await clue('e_survey_book').tap()
+  assert(await clue('e_survey_book').getAttribute('aria-pressed') === 'true', 'first tap did not select the clue')
+  assert(await mobile.locator('.tray-slot.filled[data-evidence-id="e_survey_book"]').count() === 1, 'tray lost the selected first clue')
+  await mobile.getByRole('button', { name: 'إلغاء التحديد', exact: true }).tap()
+  assert(await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'cancel left a selected clue')
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.size) === 0, 'cancel unexpectedly tied evidence')
+  await clue('e_survey_book').tap()
+  await clue('e_boundary_stone').tap()
+  await mobile.locator('.board-link-result[data-outcome="new"]').waitFor({ state: 'visible' })
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.has('d_markers')), 'tap pair did not save the deduction')
+  assert(await mobile.locator('.tray-slot.filled').count() === 2, 'result does not retain both selected clues')
+  assert(await mobile.locator('.board-compare').getAttribute('open') === null, 'optional comparison expands and crowds the result by default')
+  await clue('e_boundary_stone').tap()
+  await clue('e_survey_book').tap()
+  await mobile.locator('.board-link-result[data-outcome="known"]').waitFor({ state: 'visible' })
+  await clue('e_thread_door').tap()
+  await clue('e_microbus_ticket').tap()
+  await mobile.locator('.board-link-result[data-outcome="no-link"]').waitFor({ state: 'visible' })
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.size) === 1, 'an unrelated pair fabricated a deduction')
+  await mobile.screenshot({ path: `${out}/11-phone-board-result.png` })
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await mobile.setViewportSize(viewport)
+    const boardLayout = await mobile.evaluate(() => {
+      const page = document.querySelector('.cf-page')
+      const cards = [...document.querySelectorAll('.pin-card')].map(el => el.getBoundingClientRect())
+      return { overflow: page.scrollWidth > page.clientWidth + 2, touch: cards.every(r => r.width >= 44 && r.height >= 44),
+        touchAction: getComputedStyle(document.querySelector('.pin-card')).touchAction,
+        buttons: [...document.querySelectorAll('.tray-actions button')].filter(el => getComputedStyle(el).display !== 'none').every(el => el.getBoundingClientRect().height >= 44) }
+    })
+    assert(!boardLayout.overflow && boardLayout.touch && boardLayout.buttons && boardLayout.touchAction === 'pan-y', `board not touch-friendly after rotation: ${JSON.stringify(boardLayout)}`)
+    await clue('e_survey_book').tap()
+    await mobile.keyboard.press('Escape')
+    assert(await mobile.locator('.casefile').isVisible() && await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'Escape must cancel selection before closing the board')
+  }
+  await mobile.screenshot({ path: `${out}/12-landscape-board.png` })
   await phone.close()
 
   assert(errors.length === 0, `console errors:\n  ${errors.join('\n  ')}`)
   await browser.close()
   cleanup()
-  console.log(`smoke: OK — screenshots in ${out}/`)
+  console.log(`smoke: OK — ${process.env.SMOKE_MOBILE_ONLY ? 'mobile' : 'full'} flow; screenshots in ${out}/`)
 } catch (err) {
   await fail(err?.message ?? String(err))
 }

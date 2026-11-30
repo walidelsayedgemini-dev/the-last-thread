@@ -288,7 +288,7 @@ async function boot(): Promise<void> {
     if (!maybeRecap() && !atOpeningDoor && !settings.data.helpSeen) window.setTimeout(() => showHelp(), 900)
     loopRef?.resetAccumulator()
     window.setTimeout(storyCheck, 700)
-    if (!atOpeningDoor && session.caseId === 'case01' && new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
+    if (session.caseId === 'case01' && new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
   }
 
   function startNextCase(): void {

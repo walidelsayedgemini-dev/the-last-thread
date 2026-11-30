@@ -28,9 +28,16 @@ interface PlaceLayer {
 }
 
 interface MusicTrack {
+  requestUrl: string
   element: HTMLAudioElement
   source: MediaElementAudioSourceNode
   gain: GainNode
+}
+
+interface MusicRequest {
+  url: string
+  loop: boolean
+  fade: number
 }
 
 interface VoiceTrack {
@@ -58,6 +65,19 @@ export function ambientSelection(placeId: string, hour: number): readonly Ambien
     case 'pompey': return night ? ['wind', 'crickets'] : ['wind', 'birds']
     default: return night ? ['wind', 'crickets'] : ['wind', 'birds']
   }
+}
+
+/** Use the compact Opus twin of a shipped music cue only when the client can play it. */
+export function compactMusicSource(url: string, compact: boolean, supportsOpus: boolean): string {
+  if (!compact || !supportsOpus) return url
+  return url.replace(/(^|\/)audio\/(title|abis|city)\.mp3(?=([?#]|$))/, '$1audio/$2-mobile.ogg')
+}
+
+function prefersCompactMusic(): boolean {
+  const narrow = typeof matchMedia === 'function' && matchMedia('(max-width: 767px), (pointer: coarse)').matches
+  const saveData = typeof navigator !== 'undefined'
+    && Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData)
+  return narrow || saveData
 }
 
 type AreaEvent = 'gull' | 'cafe' | 'bus' | 'canal' | 'pages' | 'sew' | 'dove' | 'type' | 'wind' | 'none'
@@ -120,6 +140,7 @@ export class Audio {
   private districtGain?: GainNode
   private districtFilter?: BiquadFilterNode
   private music?: MusicTrack
+  private desiredMusic?: MusicRequest
   private voice?: VoiceTrack
   private areaGain?: GainNode
   private areaFilter?: BiquadFilterNode
@@ -158,6 +179,8 @@ export class Audio {
     this.applyBackgroundLevels()
     this.sfx.gain.setTargetAtTime(muted ? 0 : sfx * 0.9, t, 0.05)
     this.voiceBus.gain.setTargetAtTime(muted || !voiceEnabled ? 0 : voice, t, 0.05)
+    if (muted || !voiceEnabled || voice <= 0) this.stopVoice()
+    this.syncMusic()
   }
 
   private applyBackgroundLevels(): void {
@@ -298,9 +321,7 @@ export class Audio {
   resumeAll(): void {
     if (!this.held) return
     this.held = false
-    if (this.music) {
-      try { void this.music.element.play().catch(() => undefined) } catch { /* element gone */ }
-    }
+    this.syncMusic()
     this.startAmbience()
   }
 
@@ -734,26 +755,60 @@ export class Audio {
     this.schedulePlaceTimer(layer, token, next, () => this.placeEvent(layer, token))
   }
 
-  /** Stream an optional music file through the ambience/music bus. */
+  /** Stream an optional music file through the ambience/music bus when audio is enabled. */
   playMusic(url: string | null, opts?: { loop?: boolean; fade?: number }): void {
     const fade = Math.max(0, opts?.fade ?? 1.5)
-    const previous = this.music
-    this.music = undefined
-    if (previous) this.fadeOutMusic(previous, fade)
-
     if (!url) {
+      this.desiredMusic = undefined
+      const previous = this.music
+      this.music = undefined
+      if (previous) this.fadeOutMusic(previous, fade)
       this.droneGain?.gain.setTargetAtTime(0.16, this.ctx.currentTime, 0.35)
       return
     }
 
+    this.desiredMusic = { url, loop: opts?.loop ?? true, fade }
+    if (this.music?.requestUrl === url) {
+      this.music.element.loop = this.desiredMusic.loop
+      this.syncMusic()
+      return
+    }
+
+    const previous = this.music
+    this.music = undefined
+    if (previous) this.fadeOutMusic(previous, fade)
+    this.syncMusic()
+  }
+
+  private syncMusic(): void {
+    if (this.volume.muted || this.volume.music <= 0 || this.held) {
+      if (this.music && !this.music.element.paused) this.music.element.pause()
+      return
+    }
+    const request = this.desiredMusic
+    if (!request) return
+    if (this.music?.requestUrl === request.url) {
+      if (this.music.element.paused) this.playMusicElement(this.music)
+      return
+    }
+    if (this.music) {
+      const previous = this.music
+      this.music = undefined
+      this.fadeOutMusic(previous, request.fade)
+    }
+    this.startMusic(request)
+  }
+
+  private startMusic(request: MusicRequest): void {
     let element: HTMLAudioElement
     let source: MediaElementAudioSourceNode
     try {
       element = document.createElement('audio')
-      element.preload = 'auto'
-      element.loop = opts?.loop ?? true
+      element.preload = 'none'
+      element.loop = request.loop
       element.crossOrigin = 'anonymous'
-      element.src = url
+      const opus = element.canPlayType('audio/ogg; codecs="opus"') !== ''
+      element.src = compactMusicSource(request.url, prefersCompactMusic(), opus)
       source = this.ctx.createMediaElementSource(element)
     } catch {
       // Unsupported media elements (or a non-browser test environment) are silent failures.
@@ -764,38 +819,37 @@ export class Audio {
     const gain = this.ctx.createGain()
     gain.gain.value = 0.0001
     source.connect(gain).connect(this.musicBus)
-    const track: MusicTrack = { element, source, gain }
+    const track: MusicTrack = { requestUrl: request.url, element, source, gain }
     this.music = track
     this.droneGain?.gain.setTargetAtTime(0.105, this.ctx.currentTime, 0.35)
     const t = this.ctx.currentTime
-    if (fade === 0) gain.gain.setValueAtTime(1, t)
-    else gain.gain.setTargetAtTime(1, t, Math.max(0.05, fade / 3))
-    element.addEventListener('ended', () => {
-      if (this.music === track) {
-        this.music = undefined
-        this.fadeOutMusic(track, fade)
-        this.droneGain?.gain.setTargetAtTime(0.16, this.ctx.currentTime, 0.35)
-      }
-    })
-    element.addEventListener('error', () => {
-      if (this.music === track) {
-        this.music = undefined
-        this.fadeOutMusic(track, fade)
-        this.droneGain?.gain.setTargetAtTime(0.16, this.ctx.currentTime, 0.35)
-      }
-    })
-    void element.play().catch(() => undefined)
+    if (request.fade === 0) gain.gain.setValueAtTime(1, t)
+    else gain.gain.setTargetAtTime(1, t, Math.max(0.05, request.fade / 3))
+    const finish = () => {
+      if (this.music !== track) return
+      this.music = undefined
+      if (this.desiredMusic?.url === request.url) this.desiredMusic = undefined
+      this.fadeOutMusic(track, request.fade)
+      this.droneGain?.gain.setTargetAtTime(0.16, this.ctx.currentTime, 0.35)
+    }
+    element.addEventListener('ended', finish)
+    element.addEventListener('error', finish)
+    this.playMusicElement(track)
+  }
+
+  private playMusicElement(track: MusicTrack): void {
+    try { void track.element.play().catch(() => undefined) } catch { /* element gone */ }
   }
 
   /** Play one keyed dialogue clip; the caption remains the source of truth. */
   playVoice(url: string | null): void {
     this.stopVoice()
-    if (!url || !this.volume.voiceEnabled || this.volume.muted) return
+    if (!url || !this.volume.voiceEnabled || this.volume.voice <= 0 || this.volume.muted) return
     let element: HTMLAudioElement
     let source: MediaElementAudioSourceNode
     try {
       element = document.createElement('audio')
-      element.preload = 'auto'
+      element.preload = 'none'
       element.crossOrigin = 'anonymous'
       element.src = url
       source = this.ctx.createMediaElementSource(element)
@@ -819,7 +873,7 @@ export class Audio {
   stopVoice(track = this.voice): void {
     if (!track || (this.voice && track !== this.voice)) return
     if (this.voice === track) this.voice = undefined
-    try { track.element.pause() } catch { /* already stopped */ }
+    this.releaseAudioElement(track.element)
     track.source.disconnect()
     track.gain.disconnect()
     this.applyBackgroundLevels()
@@ -830,10 +884,18 @@ export class Audio {
     track.gain.gain.cancelScheduledValues(t)
     track.gain.gain.setTargetAtTime(0.0001, t, Math.max(0.03, fade / 3))
     window.setTimeout(() => {
-      track.element.pause()
+      this.releaseAudioElement(track.element)
       track.source.disconnect()
       track.gain.disconnect()
     }, Math.max(50, fade * 1000 + 100))
+  }
+
+  private releaseAudioElement(element: HTMLAudioElement): void {
+    try { element.pause() } catch { /* already stopped */ }
+    try {
+      element.removeAttribute('src')
+      element.load()
+    } catch { /* releasing a detached media element is best-effort */ }
   }
 
   /** Soft footstep; call at stride intervals. `sprint` makes it heavier. */

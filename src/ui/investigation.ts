@@ -244,9 +244,9 @@ export class InvestigationView {
       return r && r.width > 0 ? { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top } : undefined
     }
     const guide = rel(stage.querySelector('.inv-guide'))
-    const people = rel(stage.querySelector('.inv-people'))
+    const people = [...stage.querySelectorAll('.inv-person')].map(person => rel(person)).filter((box): box is NonNullable<typeof box> => !!box)
     const margin = 8
-    const guideBelow = stage.querySelector('.inv-guide.opening') !== null
+    const guideBelow = !!guide && guide.t > H / 2
     const top = (guide && !guideBelow ? guide.b : 0) + margin
     const placed: { l: number; r: number; t: number; b: number }[] = []
     const positions = pins.map(pin => ({ pin, pw: pin.offsetWidth, ph: pin.offsetHeight })).map(({ pin, pw, ph }) => {
@@ -257,8 +257,18 @@ export class InvestigationView {
         y = H * 0.55
       }
       x = Math.max(margin + pw / 2, Math.min(W - margin - pw / 2, x))
-      const overlapsPeople = (cx: number) => people && cx + pw / 2 > people.l && cx - pw / 2 < people.r
-      const bottom = Math.min(overlapsPeople(x) ? people!.t : H, guide && guideBelow ? guide.t : H) - margin
+      const bottomAt = (cx: number) => Math.min(H, guide && guideBelow ? guide.t : H,
+        ...people.filter(person => cx + pw / 2 > person.l - margin && cx - pw / 2 < person.r + margin).map(person => person.t)) - margin
+      // Short landscapes may have no vertical room above a standee. Try a free side instead
+      // of clamping into its portrait; the people container itself spans the whole stage.
+      if (bottomAt(x) - top < ph) {
+        const candidates = [margin + pw / 2, W - margin - pw / 2,
+          ...people.flatMap(person => [person.l - margin - pw / 2, person.r + margin + pw / 2])]
+          .filter(cx => cx >= margin + pw / 2 && cx <= W - margin - pw / 2 && bottomAt(cx) - top >= ph)
+          .sort((a, b) => Math.abs(a - x) - Math.abs(b - x))
+        if (candidates.length) x = candidates[0]
+      }
+      const bottom = bottomAt(x)
       y = Math.max(top + ph / 2, Math.min(bottom - ph / 2, y))
       // Nudge down (then up) until it no longer collides with an already placed pin.
       const hits = (cy: number) => placed.some(p => x - pw / 2 < p.r && x + pw / 2 > p.l && cy - ph / 2 < p.b + 4 && cy + ph / 2 > p.t - 4)
@@ -325,7 +335,7 @@ export class InvestigationView {
     return [
       this.photo.element,
       h('div', { class: 'inv-photo-shade', 'aria-hidden': true }),
-      this.guide(s, place, active.length + people.length, opening, voicemail),
+      this.guide(s, place, active.length + people.length, opening, voicemail, active.find(hotspot => hotspot.kind === 'travel')),
       h('div', { class: 'inv-pins' }, pins.map((hotspot, i) => this.pin(hotspot, i, pins.length))),
       people.length > 0 && h('div', { class: 'inv-people', role: 'group', 'aria-label': 'الموجودين هنا' },
         people.map(c => this.person(s, c))),
@@ -335,7 +345,7 @@ export class InvestigationView {
   }
 
   /** The single source of "what do I do now" guidance. */
-  private guide(s: Session, place: Place, things: number, opening: boolean, voicemail?: Hotspot): HTMLElement {
+  private guide(s: Session, place: Place, things: number, opening: boolean, voicemail?: Hotspot, travelHotspot?: Hotspot): HTMLElement {
     const objective = s.engine.currentObjective()
     if (!objective) {
       return h('div', { class: 'inv-guide done' },
@@ -352,30 +362,42 @@ export class InvestigationView {
     const target = objective.place ? PLACES[objective.place] : undefined
     let action: HTMLElement | false = false
     let where = objective.detail
+    let location = target ? `المكان: ${target.short}` : `المكان: ${place.short}`
     if (target && target.id !== place.id) {
       if (target.district === place.district) {
         where = `المكان: ${target.name}`
+        location = `الوجهة: ${target.short} · في منطقتك`
         action = h('button', { class: 'inv-guide-go', onclick: () => this.selectPlace(target.id) }, `روح ${target.short}`, h('span', { 'aria-hidden': true }, '←'))
       } else {
         const stop = PLACES[STOPS[place.district]]
         where = `في ${target.district === 'city' ? 'إسكندرية' : 'أبيس'}: ${target.name}. اركب من ${stop.short}.`
+        location = `الوجهة: ${target.short} · عبر ${stop.short}`
         if (place.id !== stop.id) action = h('button', { class: 'inv-guide-go', onclick: () => this.selectPlace(stop.id) }, `روح ${stop.short}`, h('span', { 'aria-hidden': true }, '←'))
+        else if (travelHotspot) {
+          where = `إنت عند ${stop.name}. اركب الميكروباص عشان تكمل للوجهة.`
+          action = h('button', { class: 'inv-guide-go', onclick: () => this.d.onHotspot(travelHotspot) }, 'اركب الميكروباص', h('span', { 'aria-hidden': true }, '←'))
+        } else {
+          where = `إنت عند ${stop.name}. استخدم علامة السفر لما تبقى متاحة.`
+          location = `في الموقف · الوجهة: ${target.short}`
+        }
       }
     } else if (target && things > 0 && !opening) {
       where = 'انت في المكان الصح. افحص العلامات أو كلّم اللي موجود.'
+      location = 'هنا · افحص العلامات أو كلّم الموجود'
     }
     return h('div', { class: `inv-guide${opening ? ' opening' : ''}${this.guideCollapsed ? ' collapsed' : ''}` },
       h('span', { class: 'inv-guide-mark', 'aria-hidden': true }, '⌖'),
       h('div', { class: 'inv-guide-copy', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
         h('small', null, 'الخطوة الجاية'),
         h('b', null, objective.title),
-        !this.guideCollapsed && h('span', null, where),
+        h('span', { class: 'inv-guide-location' }, location),
+        !this.guideCollapsed && h('span', { class: 'inv-guide-detail' }, where),
         !this.guideCollapsed && thread && h('div', { class: 'inv-opening-evidence', role: 'status' },
           threadArt && h('img', { src: threadArt, alt: '', decoding: 'async' }),
           h('div', null, h('small', null, 'الدليل اتسجل'), h('b', null, thread.title),
             thread.question && h('span', null, thread.question.text)))),
-      !this.guideCollapsed && h('div', { class: 'inv-guide-actions' },
-        voicemail && h('button', { class: 'inv-guide-go inv-voicemail', onclick: () => this.d.onHotspot(voicemail) },
+      h('div', { class: 'inv-guide-actions' },
+        !this.guideCollapsed && voicemail && h('button', { class: 'inv-guide-go inv-voicemail', onclick: () => this.d.onHotspot(voicemail) },
           h('span', { 'aria-hidden': true }, '▶'), voicemail.label),
         action),
       h('button', { class: 'inv-guide-toggle', type: 'button', 'aria-expanded': String(!this.guideCollapsed),

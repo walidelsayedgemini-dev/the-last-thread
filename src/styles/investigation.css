@@ -64,7 +64,7 @@
 
 /* ---- Objective guide (the one piece of guidance) ---- */
 .inv-guide {
-  position: absolute; top: 14px; inset-inline-start: 14px; z-index: 2; max-width: min(560px, calc(100% - 28px));
+  position: absolute; top: 14px; inset-inline-start: 14px; z-index: 3; max-width: min(560px, calc(100% - 28px));
   display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px;
   background: #06090cde; border: 1px solid #ffffff1f; border-inline-start: 4px solid var(--gold); border-radius: 10px;
   box-shadow: 0 8px 22px #0008;
@@ -88,10 +88,15 @@
 .inv-guide-copy small { color: var(--gold); font-weight: 700; font-size: 0.78rem; }
 .inv-guide-copy b { font-size: 1.08rem; }
 .inv-guide-copy span { color: #c8d2d4; font-size: 0.9rem; }
+.inv-guide-copy .inv-guide-location { color: #e0d1ad; font-size: 0.82rem; font-weight: 700; }
+.inv-guide.collapsed { gap: 8px; padding-block: 7px; }
+.inv-guide.collapsed .inv-guide-copy b { font-size: 0.96rem; }
+.inv-guide.collapsed .inv-guide-copy .inv-guide-location { font-size: 0.78rem; line-height: 1.35; }
 .inv-guide-go {
   flex: none; display: inline-flex; gap: 6px; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 8px; font-weight: 800;
   background: var(--gold); color: #1a1208; border: none; white-space: nowrap;
 }
+.inv-guide-toggle { flex: none; width: 44px; min-width: 44px; min-height: 44px; display: grid; place-items: center; border: 1px solid #ffffff2a; border-radius: 8px; background: #0b151bf0; color: var(--bone); }
 
 .inv-scene-caption { position: absolute; z-index: 2; inset-inline: 28px; bottom: 24px; display: grid; gap: 1px; pointer-events: none; text-shadow: 0 2px 14px #000; }
 .inv-scene-caption small { color: #8dd2d1; font-size: .73rem; letter-spacing: .16em; }
@@ -169,9 +174,11 @@
 /* ---- Character standees ---- */
 .inv-people {
   position: absolute; z-index: 2; bottom: 14px; inset-inline-end: 14px; display: flex; gap: 10px; align-items: flex-end;
+  pointer-events: none;
 }
 .inv-person {
   display: grid; justify-items: center; gap: 0; padding: 0; width: 138px; background: none; border: none; color: var(--bone);
+  pointer-events: auto;
   animation: inv-person-in 0.6s ease-out both; animation-delay: 0.5s;
 }
 @keyframes inv-person-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
@@ -468,6 +475,12 @@ body.investigation-active #ui::after { opacity: .025; animation: none; }
   .inv-act.inv-pause-action .lbl { display: none; }
   .inv-guide { top: 10px; inset-inline: 10px; max-width: none; padding: 8px 10px; gap: 10px; }
   .investigation .inv-guide.opening { bottom: calc(124px + var(--safe-b)); }
+  .inv-guide:not(.opening) { flex-wrap: wrap; }
+  .inv-guide.collapsed { flex-wrap: nowrap; }
+  .inv-guide-copy { flex: 1 1 150px; }
+  .inv-guide.collapsed .inv-guide-copy { flex: 1 1 auto; }
+  .inv-guide.collapsed .inv-guide-go { max-width: 35vw; white-space: normal; }
+  .inv-guide-actions { align-items: center; }
   .inv-guide-mark { display: none; }
   .inv-guide-copy b { font-size: 0.98rem; }
   .inv-guide-copy span { font-size: 0.82rem; }
@@ -685,3 +698,29 @@ body.investigation-active #ui::after { opacity: .025; animation: none; }
   .inv-map-card small { font-size: 0.82rem; }
 }
 /* The case file is a modal over the stage; a flying evidence card must not bleed through it. */
+
+/* Short landscape phones: keep the goal legible while preserving a useful strip of scene. */
+@media (max-height: 520px) and (max-width: 760px) and (orientation: landscape) {
+  .inv-header { padding: 4px 9px; }
+  .inv-where b { font-size: 1rem; }
+  .inv-actions { gap: 3px; }
+  .inv-act { min-height: 44px; }
+  .inv-guide { top: 6px; inset-inline: 6px; padding: 5px 7px; gap: 6px; }
+  .inv-guide.collapsed { flex-wrap: nowrap; }
+  .investigation .inv-guide.opening { top: 6px; bottom: auto; inset-inline: 6px; flex-wrap: nowrap; }
+  .inv-guide.opening .inv-opening-evidence { display: none; }
+  .inv-guide-copy { flex: 1 1 auto; }
+  .inv-guide-copy b { font-size: 0.86rem; }
+  .inv-guide-copy .inv-guide-location, .inv-guide-copy .inv-guide-detail { font-size: 0.69rem; line-height: 1.35; }
+  .inv-guide-actions { gap: 4px; }
+  .inv-guide-go { min-height: 44px; max-width: 34vw; padding: 5px 8px; font-size: 0.72rem; white-space: normal; }
+  .inv-guide-toggle { min-width: 44px; min-height: 44px; }
+  .inv-person { width: 112px; min-height: 44px; }
+  .inv-person-art { display: none; }
+  .inv-person-copy { min-height: 44px; padding: 4px; border-top: 2px solid var(--gold); border-radius: 8px; }
+  .inv-person-copy small { display: none; }
+  .investigation .inv-people { bottom: 54px; gap: 5px; padding: 0; }
+  .inv-quiet { bottom: 6px; }
+  .inv-mobile-nav button { min-height: 44px; padding-block: 3px; }
+  .hud .narration, .hud .hint-bubble { max-height: 34vh; overflow: auto; }
+}

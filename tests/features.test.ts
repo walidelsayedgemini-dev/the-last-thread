@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { endingLines } from '../src/data/endings'
 import { evaluateAchievements, type AchievementContext } from '../src/game/achievements'
-import { isSuccessfulHintResult, nextTutorialStep, TUTORIAL_STEPS } from '../src/ui/tutorial'
+import { getTutorialStep, isSuccessfulHintResult, tutorialStageForAction, type TutorialStage } from '../src/ui/tutorial'
 import { PROGRESS_VERSION, migrate } from '../src/services/profiles'
 
 const context = (patch: Partial<AchievementContext> = {}): AchievementContext => ({
@@ -14,24 +14,33 @@ const context = (patch: Partial<AchievementContext> = {}): AchievementContext =>
 })
 
 describe('onboarding, endings, achievements', () => {
-  it('advances the tutorial only for the current real action', () => {
-    expect(nextTutorialStep(0, 'inspect')).toBe(0)
-    expect(nextTutorialStep(0, 'talk')).toBe(1)
-    expect(nextTutorialStep(TUTORIAL_STEPS.length - 1, 'thread')).toBe(TUTORIAL_STEPS.length)
+  it('starts with guidance for the actual Mahmoud-house or Zeinab-home scene', () => {
+    const completed = new Set<TutorialStage>()
+    const mahmoud = getTutorialStep('mahmoud_house', completed)!
+    const zeinab = getTutorialStep('zeinab_home', completed)!
+    expect(mahmoud.body).toContain('بيت خالك محمود')
+    expect(zeinab.body).toContain('بيت ستّك مهدية')
+    expect(mahmoud.selectors).not.toContain('.inv-stage')
+    expect(zeinab.selectors).not.toContain('.inv-stage')
   })
 
-  it('puts the actionable hint step before opening the case file', () => {
-    expect(TUTORIAL_STEPS.map(step => step.id)).toEqual(['talk', 'inspect', 'hint', 'casefile', 'travel', 'photo', 'thread'])
-    expect(TUTORIAL_STEPS.find(step => step.id === 'hint')?.selectors).toEqual([
-      '.inv-mobile-nav button[data-action="hint"]',
-      '.inv-actions button[data-action="hint"]',
-    ])
+  it('accepts scene actions in any order and does not require hints or travel', () => {
+    const completed = new Set<TutorialStage>()
+    expect(getTutorialStep('mahmoud_house', completed)?.id).toBe('scene')
+    for (const action of ['inspect', 'photo', 'talk'] as const) expect(tutorialStageForAction(action)).toBe('scene')
+    completed.add(tutorialStageForAction('photo')!)
+    expect(getTutorialStep('mahmoud_house', completed)?.id).toBe('casefile')
+    expect(tutorialStageForAction('hint')).toBeUndefined()
+    expect(tutorialStageForAction('travel')).toBeUndefined()
+    completed.add(tutorialStageForAction('casefile')!)
+    expect(getTutorialStep('mahmoud_house', completed)).toBeUndefined()
   })
 
-  it('advances the hint step only when a usable hint was returned', () => {
+  it('recognizes a usable hint without making one a tutorial requirement', () => {
     expect(isSuccessfulHintResult(undefined)).toBe(false)
     expect(isSuccessfulHintResult({ wait: 4 })).toBe(false)
     expect(isSuccessfulHintResult({ text: 'بصّ على الأثر' })).toBe(true)
+    expect(tutorialStageForAction('hint')).toBeUndefined()
   })
 
   it('evaluates achievements without unlocking duplicates', () => {
