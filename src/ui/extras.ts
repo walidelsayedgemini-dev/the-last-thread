@@ -281,19 +281,31 @@ export class RecapView {
 
 // ---- Save chip ------------------------------------------------------------------------------------------------
 export class SaveChip {
-  readonly el = h('div', { class: 'save-chip', hidden: true, role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' })
+  readonly el = h('aside', { class: 'save-chip', hidden: true, role: 'alert', 'aria-live': 'assertive', 'aria-atomic': 'true' })
   private timer = 0
-  flash(status: 'saved' | 'temporary' | 'error' = 'saved'): void {
+  private degraded = false
+  constructor(private readonly onExport?: () => void) {}
+  flash(status: 'saved' | 'degraded' | 'error' = 'saved'): void {
     window.clearTimeout(this.timer)
+    if (status === 'degraded') this.degraded = true
+    if (this.degraded) {
+      this.el.dataset.state = 'degraded'
+      setChildren(this.el,
+        h('span', { class: 'save-chip-warning' }, 'الحفظ المحلي متعذّر. تقدمك مؤقت ومش هيفضل بعد قفل اللعبة؛ صدّر نسخة احتياطية من ملف التحقيق.'),
+        this.onExport && h('button', { class: 'save-chip-export', type: 'button', onclick: this.onExport }, 'صدّر نسخة احتياطية'))
+      this.el.hidden = false
+      this.el.classList.remove('in')
+      void this.el.offsetWidth
+      this.el.classList.add('in')
+      return
+    }
     this.el.dataset.state = status
-    this.el.textContent = status === 'saved' ? '✓ اتحفظ'
-      : status === 'temporary' ? '⚠ حفظ مؤقت — للجلسة بس'
-        : '⚠ تعذّر الحفظ'
+    this.el.textContent = status === 'saved' ? '✓ اتحفظ' : '⚠ تعذّر الحفظ'
     this.el.hidden = false
     this.el.classList.remove('in')
     void this.el.offsetWidth
     this.el.classList.add('in')
-    const duration = status === 'error' ? 5200 : status === 'temporary' ? 3600 : 1800
+    const duration = status === 'error' ? 5200 : 1800
     this.timer = window.setTimeout(() => { this.el.hidden = true }, duration)
   }
 }

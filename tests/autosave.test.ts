@@ -82,6 +82,31 @@ describe('autosave and restore', () => {
     expect(restored.state.reviewedEvidence.has('e02_black_envelope')).toBe(true)
   })
 
+  it('migrates legacy letter flags and keeps delivered/read letters across cases and reloads', () => {
+    const { profiles, open } = setup('story')
+    const id = profiles.list()[0].id
+    const legacy = profiles.get(id)!
+    legacy.progress.case.flags.push('lt_got_l_mahmoud_first', 'lt_read_l_mahmoud_first')
+    profiles.save(legacy.progress)
+
+    const session = open()
+    expect(session.isLetterDelivered('l_mahmoud_first')).toBe(true)
+    expect(session.isLetterRead('l_mahmoud_first')).toBe(true)
+    expect(session.startCase('case02')).toBe(true)
+    expect(session.isLetterDelivered('l_mahmoud_first')).toBe(true)
+    expect(session.isLetterRead('l_mahmoud_first')).toBe(true)
+
+    expect(session.deliverLetters(['l_hassan_map'])).toBe(true)
+    expect(session.markLetterRead('l_hassan_map')).toBe(true)
+    expect(session.startCase('case03')).toBe(true)
+    const restored = open()
+    expect(restored.isLetterDelivered('l_mahmoud_first')).toBe(true)
+    expect(restored.isLetterRead('l_mahmoud_first')).toBe(true)
+    expect(restored.isLetterDelivered('l_hassan_map')).toBe(true)
+    expect(restored.isLetterRead('l_hassan_map')).toBe(true)
+    expect(restored.deliverLetters(['l_hassan_map'])).toBe(false)
+  })
+
   it('persists activity logs independently per case and restores them after reload', () => {
     const { open } = setup('story')
     const session = open()

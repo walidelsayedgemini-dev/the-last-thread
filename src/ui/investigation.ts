@@ -212,7 +212,7 @@ export class InvestigationView {
     setChildren(this.el,
       this.header(s, place),
       h('div', { class: 'inv-body' },
-        h('section', { class: `inv-stage${entering ? ' entering' : ''}`, 'aria-live': 'polite' },
+        h('section', { class: `inv-stage${entering ? ' entering' : ''}`, 'aria-live': 'polite', tabindex: '-1' },
           ...(this.tab === 'scene' ? this.scene(s, place) : [this.mapPage(s, place)])),
         this.drawer(s, place)),
       this.mobileNav(s),
@@ -452,9 +452,9 @@ export class InvestigationView {
         h('span', { class: 'available' }, '● متاح في منطقتك'),
         h('span', { class: 'remote' }, '● خارج المنطقة الحالية')),
       h('div', { class: 'inv-map-switch', role: 'group', 'aria-label': 'نوع الخريطة' },
-        h('button', { class: this.mapKind === 'real' ? 'on' : '', type: 'button', onclick: () => { this.mapKind = 'real'; this.render() } }, 'خريطة حقيقية'),
+        h('button', { class: this.mapKind === 'real' ? 'on' : '', type: 'button', onclick: () => { this.realMap.retryTiles(); this.mapKind = 'real'; this.render() } }, 'خريطة حقيقية'),
         h('button', { class: this.mapKind === 'drawn' ? 'on' : '', type: 'button', onclick: () => { this.mapKind = 'drawn'; this.render() } }, 'خريطة مرسومة')),
-      this.mapKind === 'real' && RealMap.available() ? this.realMap.show(place.id, s.clock.hour) : this.mapSvg(districtPlaces, place, goal),
+      this.mapKind === 'real' && RealMap.available() ? this.realMap.show(place.id, s.clock.hour, goal) : this.mapSvg(districtPlaces, place, goal),
       h('div', { class: 'inv-map-list' }, districtPlaces.map(p => {
         const here = p.id === place.id
         const isGoal = p.id === goal

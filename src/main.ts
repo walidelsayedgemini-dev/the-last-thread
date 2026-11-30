@@ -69,9 +69,12 @@ function nearestPlace(zone: 'abis' | 'city', x: number, z: number): PlaceId {
 async function boot(): Promise<void> {
   const ui = document.getElementById('ui')!
   const splash = document.getElementById('splash')
-  // `?autostart` (tests/demos) runs on throwaway memory storage so it can never touch real saves.
+  // `?autostart` uses throwaway memory storage; the explicit storage-test query exercises localStorage degradation.
   const auto = new URLSearchParams(location.search).get('autostart')
-  const storage = auto === 'story' || auto === 'realistic' ? new MemoryStorage() : new LocalStorageAdapter()
+  const storageTest = new URLSearchParams(location.search).has('storage-test')
+  let onStorageDegraded = () => {}
+  const storage = (auto === 'story' || auto === 'realistic') && !storageTest
+    ? new MemoryStorage() : new LocalStorageAdapter(() => onStorageDegraded())
   const settings = new SettingsStore(storage)
   const crash = new CrashReporter(storage, settings.data.crashReportsEnabled)
   if (auto === 'story' || auto === 'realistic') settings.update({ helpSeen: true })
@@ -121,7 +124,19 @@ async function boot(): Promise<void> {
   const lens = new LensView()
   const travel = new TravelView()
   const recap = new RecapView()
-  const saveChip = new SaveChip()
+  const saveChip = new SaveChip(() => {
+    if (!session) return
+    session.save()
+    const json = profiles.exportProfile(session.profile.id)
+    if (!json) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    a.download = 'al-khayt-al-akheer-save.json'
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  })
+  onStorageDegraded = () => saveChip.flash('degraded')
+  if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
   const fx = new FlashFx()
   const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
   const hud = new Hud()
@@ -249,8 +264,8 @@ async function boot(): Promise<void> {
 
   // ---- Flow ----------------------------------------------------------------------------------------------------
   const deps = () => ({ events, profiles, hints, now, onSave: (status: 'saved' | 'error') => {
-    const temporary = storage instanceof MemoryStorage || (storage instanceof LocalStorageAdapter && storage.isDegraded)
-    saveChip.flash(status === 'error' ? 'error' : temporary ? 'temporary' : 'saved')
+    if (storage instanceof LocalStorageAdapter && storage.isDegraded) saveChip.flash('degraded')
+    else saveChip.flash(status)
   } })
 
   async function beginProfile(profile: Profile | undefined, intro: 'auto' | 'force' | 'skip' = 'auto'): Promise<void> {
@@ -618,6 +633,10 @@ async function boot(): Promise<void> {
 
   // ---- Input and timing ----------------------------------------------------------------------------------------
   window.addEventListener('keydown', event => {
+    if (dialogue.open) {
+      if (dialogue.key(event)) event.preventDefault()
+      return
+    }
     if (memoryView?.open || locker.el.open || investigation.destinationOpen) return
     const handled = travel.key(event) || recap.key(event) || lens.key(event) || help.key(event) || letters.key(event) || dialogue.key(event) || caseFile.key(event) || shell.key(event)
     if (handled) {
@@ -684,7 +703,7 @@ async function boot(): Promise<void> {
   if (import.meta.env.DEV || auto === 'story' || auto === 'realistic') {
     ;(window as unknown as { __ltt: unknown }).__ltt = {
       get session() { return session },
-      shell, hud, caseFile, investigation, events, profiles, settings, story, letters, help, arrival, lens, travel, recap, tutorial,
+      shell, hud, caseFile, investigation, events, profiles, settings, story, letters, help, arrival, lens, travel, recap, tutorial, saveChip, storage,
       /** QA helpers: every place id, and the characters that have a dialogue in the running case. */
       places: PLACE_LIST.map(p => p.id),
       cast: () => CHARACTER_LIST.filter(c => c.id !== 'yassin' && session?.inCase(c)).map(c => c.id),

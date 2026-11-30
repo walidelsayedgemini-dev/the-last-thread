@@ -46,6 +46,7 @@ export class RealMap {
   private loaded = 0
   private failed = 0
   private current: PlaceId = 'zeinab_home'
+  private goal?: PlaceId
   private scope: 'district' | 'all' = 'all'
   private reportedBad = false
   private readonly styleBtn: HTMLButtonElement
@@ -63,6 +64,7 @@ export class RealMap {
       this.canvas,
       h('div', { class: 'rm-bar' }, this.styleBtn, this.fitBtn, this.scopeBtn,
         h('a', { class: 'rm-chip rm-gmaps', target: '_blank', rel: 'noopener noreferrer', href: googleMapsUrl(PLACES[this.current]) }, 'افتح في خرائط جوجل ↗')),
+      h('p', { class: 'rm-goal', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, 'الهدف الحالي: لا توجد وجهة محددة.'),
       h('p', { class: 'rm-note' }, 'القلعة والمكتبة والعمود والمحطات أماكن حقيقية بإحداثياتها. بيوت وقهوة عزبة ١٥ متخيَّلة جوه حي أبيس الحقيقي.'))
   }
 
@@ -78,8 +80,16 @@ export class RealMap {
     map.setView([PLACES[this.current].mapPos.lat, PLACES[this.current].mapPos.lng], 14)
     this.setTiles()
     for (const p of PLACE_LIST) {
-      const m = L.marker([p.mapPos.lat, p.mapPos.lng], { icon: this.icon(p, false), keyboard: true, title: p.name, riseOnHover: true })
-      m.bindTooltip(p.short, { permanent: true, direction: 'top', offset: [0, -22], className: `rm-tip${p.realSite ? ' real' : ''}` })
+      const label = this.markerLabel(p)
+      const m = L.marker([p.mapPos.lat, p.mapPos.lng], { icon: this.icon(p, false), keyboard: true, title: label, alt: label, riseOnHover: true })
+      m.bindTooltip(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.short}`, { permanent: true, direction: 'top', offset: [0, -22], className: `rm-tip${p.realSite ? ' real' : ''}` })
+      m.on('add', () => {
+        const element = m.getElement()
+        if (!element) return
+        const currentLabel = this.markerLabel(p)
+        element.setAttribute('aria-label', currentLabel)
+        element.setAttribute('title', currentLabel)
+      })
       m.on('click', () => this.open(p))
       this.markers.set(p.id, m)
     }
@@ -95,21 +105,31 @@ export class RealMap {
   private setTiles(): void {
     if (!this.map) return
     this.tiles?.remove()
+    this.loaded = 0
+    this.failed = 0
+    this.reportedBad = false
     const t = TILES[this.style]
-    this.tiles = L.tileLayer(t.url, { maxZoom: t.max, attribution: t.attr, crossOrigin: true })
-    this.tiles.on('tileload', () => { this.loaded++ })
-    this.tiles.on('tileerror', () => {
+    const layer = L.tileLayer(t.url, { maxZoom: t.max, attribution: t.attr, crossOrigin: true })
+    this.tiles = layer
+    layer.on('tileload', () => { if (this.tiles === layer) this.loaded++ })
+    layer.on('tileerror', () => {
+      if (this.tiles !== layer) return
       this.failed++
       if (this.loaded === 0 && this.failed >= 6 && !this.reportedBad) { this.reportedBad = true; this.d.onUnavailable() }
     })
-    this.tiles.addTo(this.map)
+    layer.addTo(this.map)
+  }
+
+  private markerLabel(p: Place): string {
+    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
+    return tags.length ? `${tags.join('، ')}: ${p.name}` : p.name
   }
 
   private icon(p: Place, current: boolean): L.DivIcon {
     const remote = p.district !== PLACES[this.current].district
     return L.divIcon({
       className: 'rm-icon-wrap',
-      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
+      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
       iconSize: [34, 34], iconAnchor: [17, 17],
     })
   }
@@ -123,6 +143,7 @@ export class RealMap {
       h('img', { class: 'rm-preview', src: sceneUrl(p.id, this.hour), srcset: sceneSrcSet(p.id, this.hour), sizes: '260px', alt: '' }),
       h('b', null, p.name),
       h('small', null, p.realSite ? 'مكان حقيقي في الإسكندرية' : 'مكان متخيَّل جوه حي أبيس الحقيقي'),
+      p.id === this.goal && h('strong', { class: 'rm-goal-tag' }, 'الهدف الحالي للتحقيق'),
       h('strong', { class: `rm-status${same ? ' available' : ' remote'}` }, p.id === this.current ? 'أنت هنا' : same ? 'متاح في منطقتك' : 'خارج المنطقة الحالية'),
       !same && h('p', { class: 'rm-lock-reason' }, `سبب عدم الإتاحة: الوصول يتطلب الذهاب إلى ${stop.name} واستخدام علامة السفر.`),
       h('p', null, p.description),
@@ -185,6 +206,11 @@ export class RealMap {
     retry(120)
   }
 
+  /** Start a clean tile-layer attempt when the player explicitly retries after fallback. */
+  retryTiles(): void {
+    if (this.map) this.setTiles()
+  }
+
   /** Hide permanent labels that would pile on top of a label already shown (current place first). */
   private declutter(): void {
     const map = this.map
@@ -208,12 +234,26 @@ export class RealMap {
     }
   }
 
-  /** Update the player's place and (re)size the map after the element has been attached. */
-  show(current: PlaceId, hour: number): HTMLElement {
+  /** Update the player's place and target, then (re)size the map after attachment. */
+  show(current: PlaceId, hour: number, goal?: PlaceId): HTMLElement {
     this.hour = hour
     this.current = current
+    this.goal = goal
     this.ensure()
-    for (const p of PLACE_LIST) this.markers.get(p.id)?.setIcon(this.icon(p, p.id === current))
+    for (const p of PLACE_LIST) {
+      const marker = this.markers.get(p.id)
+      if (!marker) continue
+      marker.setIcon(this.icon(p, p.id === current))
+      const label = this.markerLabel(p)
+      marker.options.title = label
+      marker.options.alt = label
+      const element = marker.getElement()
+      element?.setAttribute('aria-label', label)
+      element?.setAttribute('title', label)
+      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.short}`)
+    }
+    const goalNote = this.el.querySelector<HTMLElement>('.rm-goal')
+    if (goalNote) goalNote.textContent = goal ? `الهدف الحالي: ${PLACES[goal].name}. العلامة المميّزة ★ تشير إليه.` : 'الهدف الحالي: لا توجد وجهة محددة.'
     const link = this.el.querySelector<HTMLAnchorElement>('.rm-gmaps')
     if (link) link.href = googleMapsUrl(PLACES[current])
     this.scheduleFit()

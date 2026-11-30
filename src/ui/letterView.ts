@@ -1,4 +1,4 @@
-/** Letters: arrival envelope, paper reader and the mailbox list (all progress lives in case flags). */
+/** Letters: arrival envelope, paper reader and a mailbox shared by every case in the profile. */
 import { arabicDigits } from '../core/clock'
 import { LETTERS, LETTER_KIND, type Letter } from '../data/letters'
 import type { PlaceId } from '../data/types'
@@ -6,9 +6,6 @@ import type { Audio } from '../engine/audio'
 import type { Session } from '../game/session'
 import { h, setChildren } from './dom'
 import { onSwipe, speakButton, speech } from './extras'
-
-const got = (l: Letter) => `lt_got_${l.id}`
-const read = (l: Letter) => `lt_read_${l.id}`
 
 export class LetterView {
   readonly el: HTMLElement
@@ -27,17 +24,16 @@ export class LetterView {
   }
   /** Letters that have reached the player (stored as flags), oldest first. */
   delivered(s: Session): Letter[] {
-    return LETTERS.filter(l => s.state.flags.has(got(l)))
+    return LETTERS.filter(l => s.isLetterDelivered(l.id))
   }
   unreadCount(s: Session): number {
-    return this.delivered(s).filter(l => !s.state.flags.has(read(l))).length
+    return this.delivered(s).filter(l => !s.isLetterRead(l.id)).length
   }
   /** Hand over every letter whose condition is met (and whose place, if any, matches). */
   collect(s: Session, place: PlaceId): Letter[] {
-    const fresh = LETTERS.filter(l => !s.state.flags.has(got(l)) && (!l.at || l.at === place) && s.engine.matches(l.when))
+    const fresh = LETTERS.filter(l => !s.isLetterDelivered(l.id) && (!l.at || l.at === place) && s.engine.matches(l.when))
     if (!fresh.length) return []
-    s.engine.apply(fresh.map(l => ({ type: 'flag', id: got(l) }) as const))
-    s.save()
+    s.deliverLetters(fresh.map(l => l.id))
     return fresh
   }
   /** Envelope slides in; the player opens it now or later from the mailbox. */
@@ -58,10 +54,7 @@ export class LetterView {
     this.timer = window.setTimeout(() => { this.notice.hidden = true }, 9000)
   }
   openLetter(s: Session, letter: Letter): void {
-    if (!s.state.flags.has(read(letter))) {
-      s.engine.apply([{ type: 'flag', id: read(letter) }])
-      s.save()
-    }
+    s.markLetterRead(letter.id)
     this.audio.play('paper')
     const kind = LETTER_KIND[letter.kind]
     setChildren(this.reader,
@@ -112,7 +105,7 @@ export class LetterView {
         : 'لسه ما وصلكش أي جواب. الناس بتبعت لك ورق لما تقرّب منهم.'),
       h('div', { class: 'mail-grid' },
         mine.slice().reverse().map(l => {
-          const isNew = !s.state.flags.has(read(l))
+          const isNew = !s.isLetterRead(l.id)
           const kind = LETTER_KIND[l.kind]
           return h('button', { class: `mail-card kind-${l.kind}${isNew ? ' new' : ''}`, onclick: () => this.openLetter(s, l) },
             h('span', { class: 'mail-env', 'aria-hidden': true }, isNew ? '✉' : '▭'),

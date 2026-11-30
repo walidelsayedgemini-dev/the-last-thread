@@ -138,7 +138,18 @@ try {
   assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'board', 'Home did not activate the first case-file tab')
   await page.keyboard.press('Escape')
   await page.locator('.casefile').waitFor({ state: 'hidden' })
+  const tilePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
+  await page.route('https://server.arcgisonline.com/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
   await page.evaluate(() => window.__ltt.investigation.setTab('map'))
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
+  const firstMapGoal = await page.evaluate(() => {
+    const marker = document.querySelector('.rm-pin.goal')?.parentElement
+    const label = marker?.getAttribute('aria-label')
+    return { label, note: document.querySelector('.rm-goal')?.textContent, place: window.__ltt.session.engine.currentObjective()?.place }
+  })
+  assert(firstMapGoal.place && firstMapGoal.label?.includes('الهدف الحالي') && firstMapGoal.note?.includes(firstMapGoal.label.split(': ').at(-1) ?? ''),
+    `first real-map mount did not give the objective marker an accessible name: ${JSON.stringify(firstMapGoal)}`)
   await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة مرسومة' }).click()
   for (const width of [421, 480, 560]) {
     await page.setViewportSize({ width, height: 900 })
@@ -178,13 +189,30 @@ try {
   assert(await page.locator('.inv-guide').count() === 1, 'the objective guide is missing at the objective scene')
 
   // The real Leaflet map must refit after a user has zoomed/panned away and reopens its tab.
-  const tilePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
   await page.locator('.inv-nav-btn').nth(1).click()
   await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
   await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
   const mapScope = page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' })
   assert(await mapScope.count() === 1, 'the real map should start in show-all scope and offer a regional focus')
+  const accessibleGoal = await page.evaluate(() => {
+    const marker = document.querySelector('.rm-pin.goal')?.parentElement
+    return { count: document.querySelectorAll('.rm-pin.goal').length, note: document.querySelector('.rm-goal')?.textContent,
+      markerLabel: marker?.getAttribute('aria-label'), objective: window.__ltt.session.engine.currentObjective()?.place }
+  })
+  assert(accessibleGoal.objective && accessibleGoal.count === 1 && accessibleGoal.note?.includes('الهدف الحالي') && accessibleGoal.markerLabel?.includes('الهدف الحالي'),
+    `real map did not mark and describe the active objective: ${JSON.stringify(accessibleGoal)}`)
+  const tileReset = await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    const staleLayer = map.tiles
+    map.loaded = 12; map.failed = 5; map.reportedBad = true
+    map.toggleStyle()
+    const reset = map.loaded === 0 && map.failed === 0 && map.reportedBad === false
+    staleLayer.fire('tileerror')
+    const staleIgnored = map.loaded === 0 && map.failed === 0
+    map.toggleStyle()
+    return { reset, staleIgnored }
+  })
+  assert(tileReset.reset && tileReset.staleIgnored, `tile counters leaked across map sources: ${JSON.stringify(tileReset)}`)
   const allMarkers = await page.locator('.rm-canvas .leaflet-marker-icon').count()
   const markerVisible = () => page.evaluate(() => {
     const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
@@ -255,15 +283,47 @@ try {
   await page.locator('.inv-nav-btn').first().click()
   await page.locator('.inv-nav-btn').nth(1).click()
   await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 10_000 })
-  await page.waitForFunction(() => {
+  const reopenedMapFit = await page.waitForFunction(() => {
     const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
     const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
     if (!canvas || !marker || !canvas.width || !canvas.height) return false
     const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
     return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
-  }, null, { timeout: 5_000 })
+  }, null, { timeout: 5_000 }).then(() => true).catch(() => false)
+  if (!reopenedMapFit) {
+    const mapState = await page.evaluate(() => {
+      const realMap = window.__ltt.investigation.realMap
+      const map = realMap.map
+      const bounds = el => { const r = el?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height } }
+      return { tab: window.__ltt.investigation.currentTab, canvas: bounds(document.querySelector('.rm-canvas')),
+        marker: bounds(document.querySelector('.rm-pin.current')), size: map?.getSize(), center: map?.getCenter(), zoom: map?.getZoom(),
+        fitFrame: realMap.fitFrame, generation: realMap.fitGeneration, scope: realMap.scope }
+    })
+    throw new Error(`reopening the real map did not refit the current place: ${JSON.stringify(mapState)}`)
+  }
   assert(await markerVisible(), 'reopening the real-map tab did not refit the current place after panning away')
   assert(await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).count() === 1, 'reopened real map did not default to show-all scope')
+  await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    map.loaded = 0; map.failed = 0; map.reportedBad = false
+    const activeLayer = map.tiles
+    for (let i = 0; i < 6; i++) activeLayer.fire('tileerror')
+  })
+  await page.waitForFunction(() => window.__ltt.investigation.mapKind === 'drawn' && document.querySelector('.inv-map-svg'), null, { timeout: 5_000 })
+  assert(await page.locator('.inv-map-svg').isVisible(), 'six failed tiles did not recover to the drawn map')
+  await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
+  const retryState = await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    return { kind: window.__ltt.investigation.mapKind, failed: map.failed, reportedBad: map.reportedBad }
+  })
+  assert(retryState.kind === 'real' && retryState.failed === 0 && !retryState.reportedBad, `retry did not reset tile health: ${JSON.stringify(retryState)}`)
+  await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    map.loaded = 0; map.failed = 0; map.reportedBad = false
+    for (let i = 0; i < 6; i++) map.tiles.fire('tileerror')
+  })
+  await page.waitForFunction(() => window.__ltt.investigation.mapKind === 'drawn' && document.querySelector('.inv-map-svg'), null, { timeout: 5_000 })
+  assert(await page.locator('.inv-map-svg').isVisible(), 'the retried map did not fall back after a second run of failed tiles')
   await page.evaluate(() => window.__ltt.investigation.setTab('scene'))
 
   await page.evaluate(() => window.__ltt.selectPlace('zeinab_home'))
@@ -280,6 +340,23 @@ try {
   // ---- 2. Talk to a character, then use the map to reach the bus stop ----------------------------------------------
   await page.locator('.inv-person').first().click()
   await page.waitForSelector('.dialogue:not([hidden])', { timeout: 10_000 })
+  assert(await page.evaluate(() => document.querySelector('.dialogue')?.contains(document.activeElement)), 'opening dialogue did not move focus into the modal')
+  const focusTrap = await page.evaluate(() => {
+    const modal = document.querySelector('.dialogue')
+    const items = [...modal.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter(item => !item.hidden && !item.closest('[hidden]') && item.getClientRects().length > 0)
+    const first = items[0], last = items.at(-1)
+    first.focus()
+    const backwards = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    first.dispatchEvent(backwards)
+    const backwardWrapped = document.activeElement === last && backwards.defaultPrevented
+    const forwards = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(forwards)
+    return { backwardWrapped, forwardWrapped: document.activeElement === first && forwards.defaultPrevented }
+  })
+  assert(focusTrap.backwardWrapped && focusTrap.forwardWrapped, `dialogue focus did not wrap at its boundaries: ${JSON.stringify(focusTrap)}`)
+  await page.keyboard.press('F')
+  assert(await page.locator('.casefile').isHidden(), 'gameplay shortcut F opened the case file while dialogue was modal')
   const dialogueHint = page.locator('.dlg-hint')
   const openingHint = (await dialogueHint.textContent())?.trim() ?? ''
   assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(openingHint), 'dialogue did not explain how to continue')
@@ -296,8 +373,22 @@ try {
   })
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${out}/03-dialogue.png` })
-  await page.keyboard.press('Escape')
+  const longDialogue = await page.evaluate(() => {
+    const box = document.querySelector('.dlg-box')
+    const text = document.querySelector('.dlg-text')
+    const original = text.textContent
+    text.textContent = 'نص طويل قابل للتمرير مع تكبير الخط. '.repeat(180)
+    document.documentElement.style.setProperty('--text-scale', '1.4')
+    const result = { scrollable: getComputedStyle(box).overflowY === 'auto', needsScroll: box.scrollHeight > box.clientHeight }
+    text.textContent = original
+    document.documentElement.style.removeProperty('--text-scale')
+    return result
+  })
+  assert(longDialogue.scrollable && longDialogue.needsScroll, `large dialogue text cannot scroll inside its panel: ${JSON.stringify(longDialogue)}`)
+  await page.locator('.dlg-leave').focus()
+  await page.keyboard.press('Space')
   await page.waitForFunction(() => document.querySelector('.dialogue')?.hidden)
+  await page.waitForFunction(() => document.activeElement?.classList.contains('inv-stage'))
 
   await openMap(page)
   await (page.locator('.inv-place-card, .inv-map-card').filter({ hasText: 'موقف ميكروباص أبيس' }).first()).click()
@@ -573,6 +664,35 @@ try {
   assert(nighttimeGate, 'the night-only office hotspot did not open at 22:00')
   await night.close()
   await desktop.close()
+
+  const storageTestContext = await browser.newContext({ viewport: { width: 900, height: 700 }, locale: 'ar-EG', acceptDownloads: true })
+  const storageTestPage = await open(storageTestContext, errors, '?autostart=story&storage-test', page => page.addInitScript(() => {
+    const originalSetItem = Storage.prototype.setItem
+    let failedProfileWrite = false
+    Storage.prototype.setItem = function (key, value) {
+      if (!failedProfileWrite && key.startsWith('ltt.profile.')) {
+        failedProfileWrite = true
+        throw new DOMException('profile storage unavailable', 'QuotaExceededError')
+      }
+      return originalSetItem.call(this, key, value)
+    }
+  }))
+  await storageTestPage.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
+  const degraded = await storageTestPage.evaluate(() => {
+    return { degraded: window.__ltt.storage.isDegraded, state: document.querySelector('.save-chip')?.dataset.state,
+      text: document.querySelector('.save-chip')?.textContent }
+  })
+  assert(degraded.degraded && degraded.state === 'degraded' && degraded.text?.includes('مؤقت'), `first profile write failure did not immediately show a persistent warning: ${JSON.stringify(degraded)}`)
+  await storageTestPage.waitForTimeout(5_800)
+  assert(await storageTestPage.locator('.save-chip[data-state="degraded"]').isVisible(), 'the local-storage warning disappeared while storage remained degraded')
+  const [backupDownload] = await Promise.all([
+    storageTestPage.waitForEvent('download'),
+    storageTestPage.locator('.save-chip-export').click(),
+  ])
+  assert(backupDownload.suggestedFilename() === 'al-khayt-al-akheer-save.json', 'the persistent warning did not export the active investigation file')
+  assert(await storageTestPage.locator('.save-chip[data-state="degraded"]').isVisible(), 'exporting a backup cleared the unresolved local-storage warning')
+  await storageTestPage.close()
+  await storageTestContext.close()
   }
 
   // ---- 6. Settings: accessibility controls, persistence, and narrow-screen layout -------------------------------

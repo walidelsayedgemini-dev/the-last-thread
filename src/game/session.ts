@@ -25,6 +25,7 @@ export class Session {
   constructor(readonly profile: Profile, private readonly deps: SessionDeps) {
     this.progress = structuredClone(profile.progress)
     this.progress.caseId ||= 'case01'
+    this.progress.mailbox ??= { delivered: [], read: [] }
     this.progress.cases ??= { [this.progress.caseId || 'case01']: this.progress.case }
     this.progress.caseStats ??= { [this.progress.caseId]: this.progress.stats }
     this.progress.caseStats[this.progress.caseId] ??= this.progress.stats ?? newProgressStats()
@@ -67,6 +68,26 @@ export class Session {
   vars(): Record<string, string> { return { player: this.profile.avatar.name, home: this.profile.avatar.home } }
   fill(text: string): string { return fillText(text, this.vars()) }
   onCase(fn: Listener): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn) }
+
+  isLetterDelivered(id: string): boolean { return this.progress.mailbox.delivered.includes(id) }
+  isLetterRead(id: string): boolean { return this.progress.mailbox.read.includes(id) }
+
+  deliverLetters(ids: readonly string[]): boolean {
+    const delivered = new Set(this.progress.mailbox.delivered)
+    const before = delivered.size
+    ids.forEach(id => delivered.add(id))
+    if (delivered.size === before) return false
+    this.progress.mailbox.delivered = [...delivered]
+    this.save()
+    return true
+  }
+
+  markLetterRead(id: string): boolean {
+    if (!this.isLetterDelivered(id) || this.isLetterRead(id)) return false
+    this.progress.mailbox.read = [...new Set([...this.progress.mailbox.read, id])]
+    this.save()
+    return true
+  }
 
   emit(events: CaseEvent[]): void {
     if (!events.length) return
