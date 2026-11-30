@@ -109,6 +109,8 @@
   .dlg-art.npc { left: -6%; height: 56vh; }
   .dlg-art.player { right: -10%; height: 38vh; bottom: 34vh; opacity: 0.85; }
   .dlg-box { padding: 12px 14px 10px; }
+  .dlg-leave { min-width: 44px; min-height: 44px; justify-content: center; }
+  .dlg-history-toggle, .dlg-more { min-height: 44px; }
   .dlg-name { font-size: 1.15rem; }
   .dlg-text { font-size: calc(1.04rem * var(--text-scale, 1)); line-height: 1.85; min-height: 3.6em; }
   .dlg-choice { padding: 9px 10px; flex-wrap: wrap; }

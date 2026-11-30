@@ -143,6 +143,13 @@ body.reduced-motion .travel-map * { animation: none !important; transition: none
   #ui .inv-map-head h2 { font-size: 1.35rem; }
   #ui .inv-map-legend { gap: 6px 10px; font-size: .76rem; }
   #ui .inv-map-remote-list { grid-template-columns: 1fr; }
+  #ui > .casefile .cf-close { width: 44px; min-width: 44px; height: 44px; }
+  #ui > .casefile .cf-tab { min-height: 44px; padding-inline: 12px; }
+  #ui > .casefile .cf-evidence-filter { min-height: 44px; }
+  #ui > .casefile .board-single-hint button,
+  #ui > .casefile .board-review-link,
+  #ui > .casefile .board-empty-action { min-height: 44px; }
+  #ui > .casefile .cf-page { overscroll-behavior: contain; }
   #ui > .casefile .case-activity { padding: 10px; }
   #ui > .casefile .case-activity-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #ui > .casefile .case-activity-filter { width: 100%; }
