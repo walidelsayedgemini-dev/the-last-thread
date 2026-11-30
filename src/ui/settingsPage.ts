@@ -1,5 +1,6 @@
 import { arabicDigits } from '../core/clock'
 import { defaultPreferences, serviceUrl, type Settings } from '../engine/save'
+import { OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, type OfflinePackFailure, type OfflinePackProgress, type OfflinePackStatus } from '../services/offlinePacks'
 import { h } from './dom'
 
 export type SettingsPageActions = {
@@ -8,6 +9,27 @@ export type SettingsPageActions = {
   back(): void
   tutorial(): void
   testSound(): void
+}
+
+export function offlinePackStatusMessage(caseId: string | undefined, status?: OfflinePackStatus): string {
+  if (!caseId) return 'ابدأ تحقيقًا أو استأنف ملفًا محفوظًا أولًا علشان تختار قضيته للتنزيل.'
+  if (status?.ready) return `القضية جاهزة للعمل دون اتصال (${arabicDigits(status.count ?? 0)} ملفًا).`
+  return 'القضية غير جاهزة للعمل دون اتصال.'
+}
+
+export function offlinePackProgressMessage(progress: OfflinePackProgress): string {
+  return `جارٍ تنزيل ملفات القضية: ${arabicDigits(progress.completed)} من ${arabicDigits(progress.total)}.`
+}
+
+export function offlinePackFailureMessage(reason: OfflinePackFailure = 'unknown'): string {
+  const messages: Record<OfflinePackFailure, string> = {
+    unsupported: 'المتصفح لا يدعم تنزيل الحزم دون إنترنت. افتح اللعبة عبر HTTPS في متصفح حديث.',
+    network: 'تعذّر تنزيل أحد الملفات. تحقق من الاتصال ثم أعد المحاولة؛ لن تُعلَن الحزمة جاهزة قبل اكتمالها.',
+    storage: 'مساحة التخزين المتاحة لا تكفي أو رفض المتصفح الحفظ. أفرغ مساحة ثم أعد المحاولة.',
+    worker: 'تعذّر التواصل مع مكوّن التخزين دون إنترنت. أعد تحميل اللعبة ثم حاول مرة أخرى.',
+    unknown: 'تعذّر تجهيز القضية دون إنترنت. حاول مرة أخرى.',
+  }
+  return messages[reason]
 }
 
 /** Settings are applied in place: changing text size must not discard focus or reset scrolling. */
@@ -147,8 +169,22 @@ export function createSettingsPage(actions: SettingsPageActions): HTMLElement {
       dismissReset()
     } }, 'أيوه، استعد الافتراضيات')))
 
-  return h('section', { class: 'page settings' },
+  let activeCaseId: string | undefined
+  const offlineStatus = h('p', { class: 'settings-offline-status', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, 'جارٍ التحقق من جاهزية التنزيل…')
+  const offlineProgress = h('progress', { class: 'settings-offline-progress', max: 1, value: 0, hidden: true, 'aria-label': 'تقدّم تنزيل أصول القضية' })
+  const offlineButton = h('button', { type: 'button', class: 'btn primary settings-offline-download', disabled: true, onclick: () => {
+    if (!activeCaseId || offlineButton.disabled) return
+    offlineButton.disabled = true
+    offlineButton.textContent = 'جارٍ تجهيز الطلب…'
+    window.dispatchEvent(new CustomEvent(OFFLINE_PACK_REQUEST_EVENT, { detail: { action: 'download' } }))
+  } }, 'جارٍ التحقق…')
+  const offlineGroup = group('اللعب دون إنترنت',
+    'نزّل ملفات اللعبة المشتركة وأصول القضية الحالية فقط. التنزيل اختياري ولا يبدأ تلقائيًا، ويمكنك مواصلة اللعب أثناءه.',
+    offlineStatus, offlineProgress, offlineButton)
+
+  const page = h('section', { class: 'page settings' },
     h('header', { class: 'settings-heading' }, h('small', null, 'على راحتك'), h('h2', null, 'الإعدادات'), status),
+    offlineGroup,
     group('الصوت', 'ظبط كل نوع لوحده؛ الكتم مش بيمسح اختيارك.',
       h('div', { class: 'grid' }, slider('صوت المزيكا', 'musicVolume'), slider('صوت الأجواء', 'ambientVolume'), slider('صوت المؤثرات', 'sfxVolume'), slider('صوت الحوار', 'voiceVolume')),
       h('div', { class: 'grid' }, check('كتم الصوت', 'muted'), check('الصوت المنطوق', 'voiceEnabled', 'الحوار المسجّل وزر «اقرا لي».')), audioNote,
@@ -174,4 +210,60 @@ export function createSettingsPage(actions: SettingsPageActions): HTMLElement {
     h('div', { class: 'settings-tutorial settings-update-note', role: 'note' }, h('b', null, 'تحديث تطبيق Android'), h('p', { class: 'note' }, 'التطبيق لا يتحدّث تلقائيًا. عند صدور تحديث جديد، نزّل أحدث APK وثبّته يدويًا. ملفات التحقيق محفوظة على الجهاز؛ صدّر نسخة احتياطية من ملفات التحقيق قبل تغيير الجهاز أو مسح بيانات التطبيق.')),
     h('footer', { class: 'settings-footer' }, h('p', { class: 'note' }, 'تفضيلاتك خاصة بالجهاز ده. الاستعادة هنا مش بتمسح التحقيق.'), resetButton, resetConfirm,
       h('button', { type: 'button', class: 'btn primary back', onclick: actions.back }, 'رجوع')))
+
+  const stateListener = (event: Event) => {
+    // Settings pages are rebuilt by the shell; discard their listener after navigation.
+    if (!page.isConnected) {
+      window.removeEventListener(OFFLINE_PACK_STATE_EVENT, stateListener)
+      return
+    }
+    const detail = (event as CustomEvent<{ kind: 'status' | 'progress' | 'ready' | 'error'; caseId?: string; status?: OfflinePackStatus; progress?: OfflinePackProgress; reason?: OfflinePackFailure }>).detail
+    if (detail.kind === 'status') {
+      activeCaseId = detail.caseId
+      offlineProgress.hidden = true
+      offlineProgress.value = 0
+      offlineButton.disabled = !activeCaseId
+      if (!activeCaseId) {
+        offlineStatus.textContent = offlinePackStatusMessage(undefined)
+        offlineButton.textContent = 'لا توجد قضية نشطة'
+      } else if (detail.status?.ready) {
+        offlineStatus.textContent = offlinePackStatusMessage(activeCaseId, detail.status)
+        offlineButton.textContent = 'تحديث حزمة القضية'
+      } else {
+        offlineStatus.textContent = offlinePackStatusMessage(activeCaseId, detail.status)
+        offlineButton.textContent = 'تنزيل القضية للاستخدام دون إنترنت'
+      }
+      return
+    }
+    if (detail.kind === 'error' && detail.caseId && !activeCaseId) {
+      activeCaseId = detail.caseId
+      offlineButton.disabled = false
+    }
+    if (!activeCaseId || detail.caseId !== activeCaseId) return
+    if (detail.kind === 'progress' && detail.progress) {
+      const { completed, total } = detail.progress
+      offlineProgress.hidden = false
+      offlineProgress.max = Math.max(1, total)
+      offlineProgress.value = completed
+      offlineStatus.textContent = offlinePackProgressMessage({ completed, total })
+      offlineButton.disabled = true
+      offlineButton.textContent = 'جارٍ التنزيل…'
+    } else if (detail.kind === 'ready') {
+      offlineProgress.hidden = true
+      offlineStatus.textContent = offlinePackStatusMessage(activeCaseId, detail.status)
+      offlineButton.disabled = false
+      offlineButton.textContent = 'تحديث حزمة القضية'
+    } else if (detail.kind === 'error') {
+      offlineProgress.hidden = true
+      offlineStatus.textContent = offlinePackFailureMessage(detail.reason)
+      offlineButton.disabled = false
+      offlineButton.textContent = 'إعادة المحاولة'
+    }
+  }
+  window.addEventListener(OFFLINE_PACK_STATE_EVENT, stateListener)
+  window.setTimeout(() => {
+    if (page.isConnected) window.dispatchEvent(new CustomEvent(OFFLINE_PACK_REQUEST_EVENT, { detail: { action: 'status' } }))
+    else window.removeEventListener(OFFLINE_PACK_STATE_EVENT, stateListener)
+  }, 0)
+  return page
 }

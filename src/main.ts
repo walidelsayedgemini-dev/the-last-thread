@@ -33,6 +33,7 @@ import { ProfileService, type Profile } from './services/profiles'
 import { LocalStorageAdapter, MemoryStorage } from './services/storage'
 import { achievementContext, evaluateAchievements } from './game/achievements'
 import { CrashReporter } from './services/crash'
+import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
 import { CaseFileView } from './ui/casefile'
 import { LockerView } from './ui/clueDetails'
 import { MemoryView } from './ui/memoryView'
@@ -95,6 +96,32 @@ async function boot(): Promise<void> {
   let saveTimer = 0
   let recapShown = false
   let endingTimer = 0
+
+  const offlineCaseId = () => session?.caseId ?? profiles.active?.progress.caseId
+  const reportOfflinePack = (detail: Record<string, unknown>) => {
+    window.dispatchEvent(new CustomEvent(OFFLINE_PACK_STATE_EVENT, { detail }))
+  }
+  window.addEventListener(OFFLINE_PACK_REQUEST_EVENT, event => {
+    const action = (event as CustomEvent<{ action?: string }>).detail?.action
+    const caseId = offlineCaseId()
+    if (action === 'status') {
+      if (!caseId) {
+        reportOfflinePack({ kind: 'status', status: { ready: false } })
+        return
+      }
+      void getOfflinePackStatus(caseId).then(status => reportOfflinePack({ kind: 'status', caseId, status }))
+        .catch(error => reportOfflinePack({ kind: 'error', caseId, reason: offlinePackFailureReason(error) }))
+    } else if (action === 'download') {
+      if (!caseId) {
+        reportOfflinePack({ kind: 'status', status: { ready: false } })
+        return
+      }
+      const assets = buildOfflinePackAssets(caseId)
+      void downloadOfflinePack(caseId, assets, progress => reportOfflinePack({ kind: 'progress', caseId, progress }))
+        .then(status => reportOfflinePack({ kind: 'ready', caseId, status }))
+        .catch(error => reportOfflinePack({ kind: 'error', caseId, reason: offlinePackFailureReason(error) }))
+    }
+  })
 
   const applySettings = (d: Settings) => {
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted, d.ambientVolume, d.voiceVolume, d.voiceEnabled)

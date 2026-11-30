@@ -2,7 +2,7 @@
  * Case-file overlay (the "investigation folder"): evidence, people, objectives, the red-thread
  * board, real-world calendar and the final accusation. Built with the safe DOM helper.
  */
-import { formatClock, formatDate, formatDateTime, arabicDigits } from '../core/clock'
+import { formatClock, formatDate, formatDateTime, arabicDigits, parseCairoLocal } from '../core/clock'
 import type { CaseLogKind } from '../core/caseState'
 import { PLACES } from '../data/places'
 import type { CharacterId, Deduction, DeductionId, Evidence, EvidenceId, EventKind } from '../data/types'
@@ -1057,6 +1057,7 @@ export class CaseFileView {
   private calendar(s: Session): HTMLElement {
     const now = s.clock.stamp
     const upcoming = this.d.events.upcoming(now, 8)
+    const publishedAt = this.d.events.dataPublishedAt
     return h('div', { class: 'cf-list' },
       h('article', { class: 'cal-now' },
         h('h3', null, s.mode === 'realistic' ? 'الوضع الواقعي' : 'وضع القصة'),
@@ -1067,7 +1068,10 @@ export class CaseFileView {
       upcoming.length ? upcoming.map(o => h('article', { class: 'cal-ev' },
         h('b', null, o.event.title), h('small', null, ` • ${EVENT_LABEL[o.event.kind]}`),
         h('p', null, `${formatDate(o.start)} – ${formatClock((o.start % 86_400_000) / 3_600_000)}${o.event.venue ? ` • ${o.event.venue}` : ''}`),
+        o.event.note && h('p', null, o.event.note),
+        o.event.sources?.length ? h('div', { class: 'cal-sources', 'aria-label': 'مصادر الحدث' }, o.event.sources.map(source =>
+          h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer' }, source.label))) : undefined,
         o.event.provisional && h('p', { class: 'warn' }, '⚠ موعد مؤقت للتجربة'))) : h('p', { class: 'cf-empty' }, 'مفيش أحداث مسجّلة.'),
-      h('p', { class: 'cf-foot' }, `قاعدة الأحداث: ${arabicDigits(this.d.events.size)} سجل • إصدار ${arabicDigits(this.d.events.docVersion)}`))
+      h('p', { class: 'cf-foot' }, `${publishedAt ? `آخر تحديث للمواعيد: ${formatDate(parseCairoLocal(publishedAt))}` : 'آخر تحديث للمواعيد غير متاح'} • قاعدة الأحداث: ${arabicDigits(this.d.events.size)} سجل • إصدار ${arabicDigits(this.d.events.docVersion)}`))
   }
 }

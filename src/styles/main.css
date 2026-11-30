@@ -452,6 +452,9 @@ details summary { cursor: pointer; color: var(--gold); }
 .obj.done { opacity: 0.55; } .obj.done h3 { text-decoration: line-through; } .obj-box { color: var(--ok); font-size: 1.2rem; }
 .cal-now, .cal-ev { background: #231b15; border: 1px solid var(--line); padding: 12px 16px; }
 .cal-now { border-inline-start: 4px solid var(--red-hot); } .cal-ev p { margin: 2px 0; color: var(--muted); } .warn { color: var(--gold) !important; }
+.cal-sources { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
+.cal-sources a { color: var(--gold); font-size: 0.86rem; text-underline-offset: 3px; }
+.cal-sources a:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .cf-foot { color: #6d6458; font-size: 0.8rem; }
 
 .board-page { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
@@ -634,7 +637,7 @@ details summary { cursor: pointer; color: var(--gold); }
 /* ---- App settings: clear groups, in-place controls and narrow-screen comfort ---- */
 .settings-heading > small { color: var(--gold); font-weight: 700; }
 .settings-heading h2 { margin: 4px 0 8px; }
-.settings-status { color: var(--muted); font-size: .88rem; line-height: 1.7; margin: 0 0 18px; min-height: 1.7em; }
+.settings-status, .settings-offline-status { color: var(--muted); font-size: .88rem; line-height: 1.7; margin: 0 0 18px; min-height: 1.7em; }
 .settings-group { min-width: 0; margin: 0 0 20px; padding: 14px 16px 16px; border: 1px solid var(--line); background: #ffffff03; }
 .settings-group legend { padding: 0 9px; color: var(--gold); font-size: 1.1rem; font-weight: 800; }
 .settings-group-note, .settings-audio-note { color: var(--muted); font-size: .85rem; line-height: 1.8; margin: 0 0 12px; overflow-wrap: anywhere; }

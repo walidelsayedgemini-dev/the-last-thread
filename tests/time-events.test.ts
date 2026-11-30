@@ -84,10 +84,26 @@ describe('EventsDb', () => {
     const db = new EventsDb(new MemoryStorage())
     db.init(seed as unknown as EventsDocument)
     expect(db.size).toBeGreaterThanOrEqual(5)
+    expect(db.dataPublishedAt).toBe('2026-11-30')
     // 2026-11-27 is a Friday: prayer 11:30-13:30.
     expect(db.activeAt(at('2026-11-27T12:00'), 'friday_prayer')).toHaveLength(1)
     expect(db.activeAt(at('2026-11-27T15:00'), 'friday_prayer')).toHaveLength(0)
     expect(db.occurrencesOn(at('2026-12-03T10:00'), 'market_day')).toHaveLength(1) // Thursday
+  })
+  it('bundles only current official match dates with links to their sources', () => {
+    const db = new EventsDb(new MemoryStorage())
+    db.init(seed as unknown as EventsDocument)
+    const ahly = db.upcoming(at('2026-12-01T00:00'), 8, 'match_ahly').map(o => o.event)
+    expect(ahly.map(event => event.at)).toEqual([
+      '2026-12-06T18:00', '2026-12-10T20:00', '2026-12-15T17:00',
+      '2026-12-20T18:00', '2026-12-24T20:00', '2026-12-29T20:00',
+    ])
+    expect(ahly.every(event => !event.provisional && event.sources?.some(source => source.url === 'https://www.alahlyegypt.com/ar/football/schedule'))).toBe(true)
+    const ittihad = db.all().find(event => event.id === 'match-ittihad-2026-12-08')
+    expect(ittihad?.at).toBe('2026-12-08T20:00')
+    expect(ittihad?.venue).toBe('استاد الإسكندرية')
+    expect(ittihad?.sources).toHaveLength(2)
+    expect(db.all().some(event => event.provisional)).toBe(false)
   })
   it('matches are active for kickoff+2h and "near" extends by padding', () => {
     const db = new EventsDb(new MemoryStorage())
@@ -113,15 +129,25 @@ describe('EventsDb', () => {
     db.merge(doc([], 3, { removed: ['m1'] }), 'remote')
     expect(db.size).toBe(0)
   })
+  it('does not resurrect a tombstoned event from an older cached document', () => {
+    const db = new EventsDb(new MemoryStorage())
+    db.merge(doc([], 3, { removed: ['m1'] }), 'seed')
+    db.merge(doc([match]), 'cache')
+    expect(db.size).toBe(0)
+  })
   it('drops malformed records and unknown future schemas', () => {
     expect(sanitizeEvent({ id: 'x', kind: 'nope', title: 't', at: '2026-01-01T10:00' }, 's')).toBeUndefined()
     expect(sanitizeEvent({ id: 'x', kind: 'match_ittihad', title: 't', at: 'soon' }, 's')).toBeUndefined()
+    expect(sanitizeEvent({
+      id: 'x', kind: 'match_ittihad', title: 't', at: '2026-01-01T10:00',
+      sources: [{ label: 'unsafe', url: 'javascript:alert(1)' }, { label: 'official', url: 'https://league.example/matches' }],
+    }, 's')?.sources).toEqual([{ label: 'official', url: 'https://league.example/matches' }])
     const db = new EventsDb(new MemoryStorage())
     expect(db.merge({ schemaVersion: 99, version: 1, events: [match as never] }, 'x')).toBe(0)
   })
   it('persists a remote refresh and survives provider failure', async () => {
     const storage = new MemoryStorage()
-    const ok = { name: 'ok', load: async () => doc([match], 5) }
+    const ok = { name: 'ok', load: async () => doc([match], 5, { publishedAt: '2026-11-30' }) }
     const bad = { name: 'bad', load: async () => { throw new Error('offline') } }
     const db = new EventsDb(storage, [bad, ok])
     expect(await db.refresh()).toBe(1)
@@ -129,5 +155,6 @@ describe('EventsDb', () => {
     db2.init(doc([]))
     expect(db2.size).toBe(1)
     expect(db2.docVersion).toBe(5)
+    expect(db2.dataPublishedAt).toBe('2026-11-30')
   })
 })

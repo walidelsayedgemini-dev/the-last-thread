@@ -8,6 +8,7 @@ import { getCase } from '../data/cases'
 import { CHARACTERS } from '../data/characters'
 import { endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
+import { voicePath } from '../data/voice'
 import type { GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Settings, SettingsStore } from '../engine/save'
@@ -345,7 +346,9 @@ export class Shell {
       h('small', { class: 'ending-case' }, `القضية ${file.number}`),
       h('h2', null, file.title),
       endingArt && h('div', { class: 'ending-visual' }, h('img', { src: endingArt, alt: '', loading: 'eager', decoding: 'async' })),
-      h('div', { class: 'epilogue' }, h('small', null, 'خاتمة على مقاس الخيط'), epilogue.map(l => h('p', { class: 'end-line' }, session.fill(l)))),
+      h('div', { class: 'epilogue' }, h('small', null, 'خاتمة على مقاس الخيط'),
+        file.id === 'case03' && h('button', { class: 'btn ghost end-voice', type: 'button', onclick: () => this.s.audio.playVoice(voicePath(file.id, 'ending', 0) ?? null) }, 'اسمع الخاتمة'),
+        epilogue.map(l => h('p', { class: 'end-line' }, session.fill(l)))),
       h('div', { class: 'grade-card' },
         h('div', { class: 'grade-head' }, h('small', null, 'تقديرك'), h('b', { class: 'grade-word' }, report.grade), stars),
         h('ul', { class: 'breakdown' }, report.breakdown.map(b =>
