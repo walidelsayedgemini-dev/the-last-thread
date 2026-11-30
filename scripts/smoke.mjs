@@ -72,7 +72,7 @@ try {
   const errors = []
 
   // ---- 1. Main menu and the active 2D scene -------------------------------------------------------------------------
-  if (!process.env.SMOKE_MOBILE_ONLY) {
+  if (!process.env.SMOKE_MOBILE_ONLY && !process.env.SMOKE_SETTINGS_ONLY) {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-EG' })
   const title = await open(desktop, errors, '')
   await title.waitForFunction(() => document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 30_000 })
@@ -233,13 +233,23 @@ try {
     window.setTimeout(() => { canvas.style.removeProperty('width'); canvas.style.removeProperty('height'); canvas.style.removeProperty('min-height'); canvas.style.removeProperty('border') }, 100)
     return zero
   }).then(zero => assert(zero, 'real map zero-size retry regression did not create a zero-sized container'))
-  await page.waitForFunction(() => {
+  const zeroSizeRefitRecovered = await page.waitForFunction(() => {
     const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
     const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
     if (!canvas || !marker || !canvas.width || !canvas.height) return false
     const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
     return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
-  }, null, { timeout: 5_000 })
+  }, null, { timeout: 5_000 }).then(() => true).catch(() => false)
+  if (!zeroSizeRefitRecovered) {
+    const mapState = await page.evaluate(() => {
+      const rect = el => {
+        const r = el?.getBoundingClientRect()
+        return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null
+      }
+      return { canvas: rect(document.querySelector('.rm-canvas')), currentMarker: rect(document.querySelector('.rm-pin.current')), markers: document.querySelectorAll('.rm-pin').length }
+    })
+    throw new Error(`zero-size map refit did not restore the current marker: ${JSON.stringify(mapState)}`)
+  }
   await panMapAway()
   assert(!await markerVisible(), 'second pan did not move the current place out of view before reopening')
   await page.locator('.inv-nav-btn').first().click()
@@ -565,7 +575,80 @@ try {
   await desktop.close()
   }
 
-  // ---- 6. Phone layout and touch-friendly 2D navigation ------------------------------------------------------------
+  // ---- 6. Settings: accessibility controls, persistence, and narrow-screen layout -------------------------------
+  const settingsContext = await browser.newContext({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
+  console.log('smoke: settings test started')
+  // Use the real title menu: ?autostart intentionally switches the app to MemoryStorage and omits the production path.
+  const settingsPage = await open(settingsContext, errors, '')
+  const openSettings = async () => {
+    await settingsPage.locator('.title-menu button').filter({ hasText: 'الإعدادات' }).click()
+    await settingsPage.locator('.settings').waitFor({ state: 'visible' })
+  }
+  await openSettings()
+  assert(await settingsPage.getByRole('radiogroup', { name: 'حجم الخط' }).count() === 1, 'settings do not expose the text-size choices as a named radio group')
+  assert(await settingsPage.getByRole('checkbox', { name: 'تقليل الحركة' }).count() === 1, 'reduced-motion setting is not accessible by label')
+
+  await settingsPage.locator('.size-opt[data-size="large"]').tap()
+  await settingsPage.getByRole('checkbox', { name: 'تقليل الحركة' }).check()
+  await settingsPage.getByRole('checkbox', { name: 'تباين عالي (أوضح في الشمس)' }).check()
+  await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).uncheck()
+  await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).check()
+  await settingsPage.locator('.settings input[type="range"]').first().evaluate(input => {
+    input.value = '0.35'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await settingsPage.locator('.settings select[aria-label="سرعة ظهور الحوار"]').selectOption('fast')
+  const appliedSettings = await settingsPage.evaluate(() => ({
+    reducedMotion: document.body.classList.contains('reduced-motion'),
+    highContrast: document.body.classList.contains('high-contrast'),
+    textSize: document.documentElement.dataset.textSize,
+    volume: document.querySelector('.settings input[type="range"]')?.value,
+    dialogueSpeed: document.querySelector('.settings select[aria-label="سرعة ظهور الحوار"]')?.value,
+  }))
+  assert(appliedSettings.textSize === 'large', 'text-size selection did not apply immediately')
+  assert(appliedSettings.reducedMotion && appliedSettings.highContrast,
+    'accessibility settings did not apply immediately')
+  assert(await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && !await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).isChecked()
+    && Math.abs(Number(appliedSettings.volume) - 0.35) < 0.001 && appliedSettings.dialogueSpeed === 'fast',
+    `settings controls did not update their values: ${JSON.stringify(appliedSettings)}`)
+  console.log('smoke: settings applied; checking persistence after reload')
+
+  await settingsPage.reload()
+  await settingsPage.locator('.title-menu').waitFor({ state: 'visible', timeout: 60_000 })
+  await openSettings()
+  const persistedSettings = await settingsPage.evaluate(() => ({
+    reducedMotion: document.body.classList.contains('reduced-motion'),
+    highContrast: document.body.classList.contains('high-contrast'),
+    textSize: document.documentElement.dataset.textSize,
+    volume: document.querySelector('.settings input[type="range"]')?.value,
+    dialogueSpeed: document.querySelector('.settings select[aria-label="سرعة ظهور الحوار"]')?.value,
+  }))
+  assert(persistedSettings.textSize === 'large' && await settingsPage.locator('.size-opt[data-size="large"]').getAttribute('aria-checked') === 'true',
+    `text size was not restored after reload: ${JSON.stringify(persistedSettings)}`)
+  assert(persistedSettings.reducedMotion && persistedSettings.highContrast,
+    'accessibility preferences were not restored after reload')
+  assert(await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && !await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).isChecked()
+    && Math.abs(Number(persistedSettings.volume) - 0.35) < 0.001 && persistedSettings.dialogueSpeed === 'fast',
+    `settings values were not restored after reload: ${JSON.stringify(persistedSettings)}`)
+  console.log('smoke: settings persisted; checking narrow layouts')
+  assert(await settingsPage.locator('.settings input[type="range"]').first().inputValue() === '0.35', 'settings UI did not reflect the persisted audio level')
+  assert(await settingsPage.locator('.settings select[aria-label="سرعة ظهور الحوار"]').inputValue() === 'fast', 'settings UI did not reflect the persisted dialogue speed')
+  for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await settingsPage.setViewportSize(viewport)
+    const settingsLayout = await settingsPage.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth > innerWidth + 2,
+      panel: document.querySelector('.settings')?.getBoundingClientRect(),
+      radios: [...document.querySelectorAll('.settings .size-opt')].map(el => el.getBoundingClientRect()),
+    }))
+    assert(!settingsLayout.overflow && settingsLayout.panel && settingsLayout.panel.left >= -1 && settingsLayout.panel.right <= viewport.width + 1,
+      `settings overflow the screen at ${viewport.width}×${viewport.height}`)
+    assert(settingsLayout.radios.every(rect => rect.height >= 44), `text-size touch target is too small at ${viewport.width}×${viewport.height}`)
+  }
+  await settingsContext.close()
+  console.log('smoke: settings controls apply, persist, and remain usable in portrait and landscape')
+
+  if (!process.env.SMOKE_SETTINGS_ONLY) {
+  // ---- 7. Phone layout and touch-friendly 2D navigation ------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
   let initialBytes = 0
   const initialAudio = []
@@ -729,11 +812,13 @@ try {
   }
   await mobile.screenshot({ path: `${out}/12-landscape-board.png` })
   await phone.close()
+  }
 
   assert(errors.length === 0, `console errors:\n  ${errors.join('\n  ')}`)
   await browser.close()
   cleanup()
-  console.log(`smoke: OK — ${process.env.SMOKE_MOBILE_ONLY ? 'mobile' : 'full'} flow; screenshots in ${out}/`)
+  const flow = process.env.SMOKE_SETTINGS_ONLY ? 'settings' : process.env.SMOKE_MOBILE_ONLY ? 'mobile' : 'full'
+  console.log(`smoke: OK — ${flow} flow; screenshots in ${out}/`)
 } catch (err) {
-  await fail(err?.message ?? String(err))
+  await fail(err?.stack ?? err?.message ?? String(err))
 }

@@ -181,7 +181,8 @@ export class RealMap {
         retry(remaining - 1)
       })
     }
-    retry(30)
+    // Allow slower mobile layouts/transitions to regain a measurable size before giving up.
+    retry(120)
   }
 
   /** Hide permanent labels that would pile on top of a label already shown (current place first). */

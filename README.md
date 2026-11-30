@@ -14,6 +14,7 @@ pnpm test       # اختبارات الوحدات (المنطق + الخدمات
 pnpm build      # بناء الموقع الثابت المستخدم في GitHub Pages
 pnpm manus:build-source # نفس أمر البناء المباشر المستخدم في GitHub Actions
 pnpm smoke      # بعد البناء: لعب كامل في متصفح headless + لقطات في shots/
+SMOKE_SETTINGS_ONLY=1 pnpm smoke # تحقق سريع من الإعدادات وحفظها وتخطيطها على الهاتف
 ```
 
 ## تطبيق Android (APK)
