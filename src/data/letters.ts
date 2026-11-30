@@ -225,7 +225,7 @@ export const LETTERS: Letter[] = [
   },
   {
     id: 'l_third_3', from: '؟؟؟', role: 'ورقة داخل علبة الشاي', kind: 'mystery', at: 'zeinab_home',
-    title: 'القضية لسه ما انتهتش', date: 'بعد الحل', when: { flags: ['case_solved'] },
+    title: 'القضية لسه ما انتهتش', date: 'بعد الحل', when: { flags: ['case01_solved'] },
     body: [
       'مبروك. حللت قضيتك الأولى.',
       'لكن الصورة القديمة كانت فيها تلات وشوش، وإنت وصلت لاتنين.',

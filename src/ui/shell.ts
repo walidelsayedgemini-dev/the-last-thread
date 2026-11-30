@@ -4,6 +4,7 @@
  */
 import { arabicDigits } from '../core/clock'
 import { CASE_01 } from '../data/case01'
+import { getCase } from '../data/cases'
 import { CHARACTERS } from '../data/characters'
 import { endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
@@ -326,6 +327,7 @@ export class Shell {
     const st = session.progress.stats
     const found = session.state.evidence.size
     const next = session.nextCaseId()
+    const nextFile = next ? getCase(next) : undefined
     const stars = h('div', { class: 'stars', 'aria-label': `${report.stars} من ٥ نجوم` },
       [1, 2, 3, 4, 5].map(i => h('span', { class: i <= report.stars ? 'on' : '', style: { '--d': `${i * 0.12}s` } }, '★')))
     const missed = report.missed.map(id => file.evidence.find(e => e.id === id)).filter(e => e !== undefined)
@@ -364,7 +366,7 @@ export class Shell {
         h('button', { class: 'btn', onclick: () => this.act.memoryCampaign() }, 'افتح أرشيف ياسين'),
         h('button', { class: 'btn ghost', onclick: () => this.act.resume() }, 'ارجع للتحقيق'),
         h('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
-        next && h('button', { class: 'btn primary', onclick: () => this.act.nextCase() }, 'ابدأ القضية التانية'))))
+        nextFile && h('button', { class: 'btn primary', 'aria-label': `ابدأ القضية ${nextFile.number}: ${nextFile.title}`, onclick: () => this.act.nextCase() }, `ابدأ القضية ${nextFile.number}`))))
   }
 
   private pause(): HTMLElement {

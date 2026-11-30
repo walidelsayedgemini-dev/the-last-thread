@@ -12,7 +12,7 @@ import type { EventsDb } from '../services/eventsDb'
 import { evidenceUrl, portraitUrl } from './art'
 import { clueDetail } from './clueDetails'
 import { h, setChildren, svg } from './dom'
-import { CHAPTERS, JOURNAL, SUSPECT_NOTES, TIMELINE } from '../data/story'
+import { storyForCase } from '../data/caseStories'
 import { LIFE_CHOICES, MAHMOUD_LIFE, PATHS, REAL_ALEX, YASSIN_LIFE, dominantPath, pathScores, type PathId } from '../data/life'
 import type { LetterView } from './letterView'
 import { onSwipe, type LensView } from './extras'
@@ -225,8 +225,9 @@ export class CaseFileView {
     const s = this.session
     if (!s) return
     const chapterAt = this.d.story.chapterIndex(s)
+    const story = storyForCase(s.caseId)
     const chapterEl = this.el.querySelector('#cf-chapter')
-    if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${CHAPTERS[chapterAt].title}`
+    if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${story.chapters[chapterAt].title}`
     const unread = this.tab === 'journal' ? 0 : this.d.story.unreadCount(s)
     const mail = this.d.letters.unreadCount(s)
     const tabs = this.d.simple()
@@ -817,8 +818,9 @@ export class CaseFileView {
 
   private journal(s: Session): HTMLElement {
     const at = this.d.story.chapterIndex(s)
+    const story = storyForCase(s.caseId)
     const unlocked = new Set(this.d.story.unlocked(s).map(entry => entry.id))
-    const fresh = new Set(JOURNAL.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
+    const fresh = new Set(story.journal.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
     this.d.story.markRead(s)
     const knownCharacters = s.knownCharacters()
     const activity = this.caseActivity(s)
@@ -866,12 +868,12 @@ export class CaseFileView {
       activityRows.length ? h('ol', { class: 'case-activity-list' }, activityRows)
         : h('p', { class: 'cf-empty' }, activity.length ? 'مفيش أنشطة في التصنيف ده لسه.' : 'سجل القضية هيظهر هنا لما تقابل أشخاص أو تكتشف أدلة واستنتاجات.'))
     let page = 0
-    const rail = h('ol', { class: 'chapter-rail', 'aria-label': 'فصول القضية' }, CHAPTERS.map((chapter, i) =>
+    const rail = h('ol', { class: 'chapter-rail', 'aria-label': 'فصول القضية' }, story.chapters.map((chapter, i) =>
       h('li', { class: i < at ? 'done' : i === at ? 'now' : 'locked', 'aria-current': i === at ? 'step' : undefined },
         h('span', { class: 'rail-dot', 'aria-hidden': true }, i < at ? '✔' : arabicDigits(i + 1)),
         h('b', null, i <= at ? chapter.title : 'فصل لسه ما اتفتحش'))))
-    const sections = CHAPTERS.slice(0, at + 1).map((chapter, i) => {
-      const entries = JOURNAL.filter(entry => entry.chapter === chapter.id && unlocked.has(entry.id))
+    const sections = story.chapters.slice(0, at + 1).map((chapter, i) => {
+      const entries = story.journal.filter(entry => entry.chapter === chapter.id && unlocked.has(entry.id))
       return h('section', { class: 'journal-chapter' },
         h('header', null, h('small', null, `الفصل ${arabicDigits(i + 1)}`), h('h3', null, chapter.title), h('p', null, chapter.kicker)),
         entries.length
@@ -881,7 +883,7 @@ export class CaseFileView {
             h('p', null, s.fill(entry.text))))
           : h('p', { class: 'cf-empty' }, 'لسه ما كتبتش حاجة في الفصل ده… كمّل التحقيق.'))
     }).reverse()
-    const total = JOURNAL.length
+    const total = story.journal.length
     return h('div', { class: 'journal-page-wrap' }, activityLog, h('div', { class: 'journal' },
       h('aside', { class: 'journal-side' },
         h('div', { class: 'journal-cover' }, h('small', null, 'دفتر خاص'), h('b', null, `يوميات ${s.profile.avatar.name}`),
@@ -916,7 +918,7 @@ export class CaseFileView {
       s.engine.file.suspects.map(x => {
         const art = x.id === 'unknown' ? undefined : CHARACTER_ART[x.id]
         const [name, role] = x.label.split(' – ')
-        const notes = SUSPECT_NOTES.filter(n => n.suspect === x.id && s.engine.matches(n.when))
+        const notes = storyForCase(s.caseId).suspectNotes.filter(n => n.suspect === x.id && s.engine.matches(n.when))
         const current = level(x.id)
         return h('article', { class: `suspect-file lvl-${current}` },
           h('div', { class: 'suspect-photo' }, art ? h('img', { src: art.src, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : h('span', { 'aria-hidden': true }, '؟')),
@@ -931,10 +933,11 @@ export class CaseFileView {
   }
 
   private timeline(s: Session): HTMLElement {
-    const known = TIMELINE.filter(item => s.engine.matches(item.when)).length
+    const timeline = storyForCase(s.caseId).timeline
+    const known = timeline.filter(item => s.engine.matches(item.when)).length
     return h('div', { class: 'timeline' },
-      h('p', { class: 'org-hint' }, `${arabicDigits(known)} من ${arabicDigits(TIMELINE.length)} لحظة اتكشفت. كل دليل جديد بيملّي فجوة في الليلة دي.`),
-      h('ol', null, TIMELINE.map(item => s.engine.matches(item.when)
+      h('p', { class: 'org-hint' }, `${arabicDigits(known)} من ${arabicDigits(timeline.length)} لحظة اتكشفت. كل دليل جديد بيملّي فجوة في الليلة دي.`),
+      h('ol', null, timeline.map(item => s.engine.matches(item.when)
         ? h('li', { class: 'tl-item known' }, h('time', null, item.time), h('div', null, h('b', null, item.title), h('p', null, item.text)))
         : h('li', { class: 'tl-item gap' }, h('time', null, '؟'), h('div', null, h('b', null, 'لحظة لسه ناقصة'), h('p', null, 'دليل لسه ما اتجمعش.'))))))
   }

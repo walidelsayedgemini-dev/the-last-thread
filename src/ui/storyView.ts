@@ -4,8 +4,8 @@
  * the profile and never touches clues, deductions or accusation rules.
  */
 import { arabicDigits } from '../core/clock'
-import { CHAPTERS, JOURNAL, SIDE_QUESTS, type Chapter, type JournalEntry, type SideQuest } from '../data/story'
-import { CASE_01 } from '../data/case01'
+import { SIDE_QUESTS, type Chapter, type JournalEntry, type SideQuest } from '../data/story'
+import { storyForCase } from '../data/caseStories'
 import { LIFE_CHOICES, dominantPath, pathScores, type LifeChoice } from '../data/life'
 import type { Audio } from '../engine/audio'
 import type { Session } from '../game/session'
@@ -26,37 +26,39 @@ export class StoryDirector {
 
   /** Index of the highest chapter whose condition matches (the player's current chapter). */
   chapterIndex(session: Session): number {
+    const chapters = storyForCase(session.caseId).chapters
     let at = 0
-    CHAPTERS.forEach((chapter, i) => { if (session.engine.matches(chapter.when)) at = i })
+    chapters.forEach((chapter, i) => { if (session.engine.matches(chapter.when)) at = i })
     return at
   }
 
   current(session: Session): Chapter {
-    return CHAPTERS[this.chapterIndex(session)]
+    return storyForCase(session.caseId).chapters[this.chapterIndex(session)]
   }
 
   /** Show the banner for a newly reached chapter (earlier ones are marked as seen silently). */
   checkChapter(session: Session): Chapter | undefined {
+    const chapters = storyForCase(session.caseId).chapters
     const at = this.chapterIndex(session)
     const flag = (c: Chapter) => `ch_seen_${c.id}`
-    const fresh = !session.state.flags.has(flag(CHAPTERS[at]))
-    const pending = CHAPTERS.slice(0, at + 1).filter(c => !session.state.flags.has(flag(c)))
+    const fresh = !session.state.flags.has(flag(chapters[at]))
+    const pending = chapters.slice(0, at + 1).filter(c => !session.state.flags.has(flag(c)))
     if (!pending.length) return undefined
     session.engine.apply(pending.map(c => ({ type: 'flag', id: flag(c) }) as const))
     session.save()
     if (!fresh) return undefined
-    this.show(CHAPTERS[at], at)
-    return CHAPTERS[at]
+    this.show(chapters[at], at, chapters.length)
+    return chapters[at]
   }
 
-  show(chapter: Chapter, index: number): void {
+  show(chapter: Chapter, index: number, total: number): void {
     window.clearTimeout(this.timer)
     this.audio.play('paper')
     this.el.hidden = false
     this.el.classList.remove('out')
     setChildren(this.el,
       h('div', { class: 'chapter-card' },
-        h('small', { class: 'chapter-num' }, `الفصل ${arabicDigits(index + 1)} من ${arabicDigits(CHAPTERS.length)}`),
+        h('small', { class: 'chapter-num' }, `الفصل ${arabicDigits(index + 1)} من ${arabicDigits(total)}`),
         h('b', { class: 'chapter-title' }, chapter.title),
         h('span', { class: 'chapter-kicker' }, chapter.kicker),
         h('p', null, chapter.text)))
@@ -71,7 +73,7 @@ export class StoryDirector {
 
   /** Journal pages that are unlocked. */
   unlocked(session: Session): JournalEntry[] {
-    return JOURNAL.filter(entry => session.engine.matches(entry.when))
+    return storyForCase(session.caseId).journal.filter(entry => session.engine.matches(entry.when))
   }
 
   /** Newly unlocked journal pages since the last call (flags make this persistent). */
@@ -111,6 +113,7 @@ export class StoryDirector {
 
   /** Side quests whose tracker row is visible, with step status. */
   quests(session: Session): QuestView[] {
+    if (session.caseId !== 'case01') return []
     return SIDE_QUESTS.filter(quest => session.engine.matches(quest.visible)).map(quest => {
       const steps = quest.steps.map(step => ({ text: step.text, done: session.engine.matches(step.when) }))
       return { quest, steps, done: steps.every(step => step.done) }
@@ -129,12 +132,13 @@ export class StoryDirector {
   /** Light-weight achievements derived from the current save (nothing extra is stored). */
   badges(session: Session): Badge[] {
     const quests = this.quests(session)
-    const allQuests = SIDE_QUESTS.every(quest => quests.find(q => q.quest.id === quest.id)?.done)
+    const allQuests = quests.length > 0 && quests.every(q => q.done)
+    const journal = storyForCase(session.caseId).journal
     return [
-      { id: 'b_eye', title: 'عين الصقر', text: 'اجمع كل أدلة القضية.', earned: session.state.evidence.size >= CASE_01.evidence.length },
-      { id: 'b_threads', title: 'سيّد الخيوط', text: 'اربط كل الاستنتاجات.', earned: session.state.deductions.size >= CASE_01.deductions.length },
+      { id: 'b_eye', title: 'عين الصقر', text: 'اجمع كل أدلة القضية.', earned: session.state.evidence.size >= session.caseFile.evidence.length },
+      { id: 'b_threads', title: 'سيّد الخيوط', text: 'اربط كل الاستنتاجات.', earned: session.state.deductions.size >= session.caseFile.deductions.length },
       { id: 'b_stories', title: 'صاحب الحكايات', text: 'أنهِ كل المهام الجانبية.', earned: allQuests },
-      { id: 'b_diary', title: 'قارئ اليوميات', text: 'افتح كل صفحات اليوميات.', earned: this.unlocked(session).length >= JOURNAL.length },
+      { id: 'b_diary', title: 'قارئ اليوميات', text: 'افتح كل صفحات اليوميات.', earned: this.unlocked(session).length >= journal.length },
       { id: 'b_path', title: 'اخترت طريقك', text: 'ابنِ سمعة قوية في طريق واحد (٦ نقاط).', earned: (() => { const p = dominantPath(session.state.flags); return !!p && pathScores(session.state.flags)[p] >= 6 })() },
       { id: 'b_fair', title: 'حكم عادل', text: 'اقفل القضية من غير اتهام خاطئ.', earned: session.state.flags.has('case_solved') && session.progress.stats.wrongAccusations === 0 },
     ]
