@@ -18,7 +18,7 @@ const titleStyles = readFileSync(new URL('../src/styles/title-shell.css', import
   it('keeps resume first and avoids the full atlas chapter plate on the title route', () => {
     expect(shellSource).toContain('title-resume-card is-primary')
     expect(shellSource).toContain('ATLAS_SEASON_THUMB')
-    expect(shellSource).toContain('ch01-thumb.webp')
+    expect(shellSource).toContain('../atlas/thumbs/ch01.webp')
     expect(shellSource).not.toContain("new URL('../atlas/art/ch01.webp'")
   })
 
@@ -26,7 +26,7 @@ const titleStyles = readFileSync(new URL('../src/styles/title-shell.css', import
     expect(artSource).toContain("TITLE_PHONE = import.meta.glob('../assets/title-phone.webp'")
     expect(artSource).toContain("variant: 'desktop' | 'phone'")
     expect(statSync(new URL('../src/assets/title-phone.webp', import.meta.url)).size).toBeLessThan(45 * 1024)
-    expect(statSync(new URL('../src/atlas/art/ch01-thumb.webp', import.meta.url)).size).toBeLessThan(20 * 1024)
+    expect(statSync(new URL('../src/atlas/thumbs/ch01.webp', import.meta.url)).size).toBeLessThan(20 * 1024)
   })
 
   it('documents reduced-motion static behavior without hiding focusable menu controls', () => {

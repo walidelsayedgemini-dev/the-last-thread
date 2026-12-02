@@ -53,7 +53,7 @@ export type ShellActions = {
 }
 
 const ACCENTS = ['#b3121f', '#d9a441', '#3b7ea1', '#5b8c5a', '#8a5aa8', '#e2e2e2']
-const ATLAS_SEASON_THUMB = new URL('../atlas/art/ch01-thumb.webp', import.meta.url).href
+const ATLAS_SEASON_THUMB = new URL('../atlas/thumbs/ch01.webp', import.meta.url).href
 
 export class Shell {
   readonly el: HTMLElement

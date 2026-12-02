@@ -22,13 +22,17 @@
 }
 
 @media (max-width: 760px) {
+  .page.title .title-backdrop.is-static { z-index: 0; }
+  .page.title:has(.is-static) .title-atmosphere::after { background: none; }
+  .page.title:has(.is-static) .title-content { position: relative; z-index: 1; }
+  .page.title:has(.is-static) .title-copy { text-shadow: 0 2px 7px #05080b, 0 0 22px #05080b; }
   .page.title .title-backdrop.is-static .title-still {
     object-position: 52% 42%;
-    opacity: .72;
-    filter: saturate(.68) brightness(.48) contrast(1.06);
+    opacity: .91;
+    filter: saturate(.8) brightness(.85) contrast(1.06);
   }
   .page.title .title-backdrop.is-static::after {
-    background: radial-gradient(ellipse at 50% 22%, transparent 8%, #070d12d9 66%), linear-gradient(180deg, #070d1288, #070d12f5 84%);
+    background: linear-gradient(180deg, #060b1070, #080c1055 24%, #090d12d9 52%, #090b10 86%);
   }
   .page.title .title-menu-primary {
     gap: 10px;

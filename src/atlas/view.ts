@@ -12,6 +12,7 @@ type RunLike = AtlasRun & { persistent?: boolean }
 const SCENES = import.meta.glob('../assets/scenes/*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
 const PLATES = import.meta.glob('./art/ch*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
 const THUMBS = import.meta.glob('./thumbs/ch*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
+const PHONE_COVERS = import.meta.glob('./phone-covers/ch*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
 const SCENE_STEMS = [
   'alexandria-street', 'mansheya', 'corniche', 'qaitbay-harbor', 'abis-fields',
   'abis-market', 'canal-bridge', 'kom-dikka', 'old-school', 'waterwheel',
@@ -464,6 +465,11 @@ class AtlasOverlay {
     const plate = chapterPlate(chapter.id)
 	if (plate) {
 		const image = document.createElement('img')
+		const compactCover = PHONE_COVERS[`./phone-covers/${chapter.id}.webp`]
+		if (compactCover) {
+			image.sizes = '(max-width: 760px) 200px, 52vw'
+			image.srcset = `${compactCover} 640w, ${plate} 1200w`
+		}
 		image.src = plate
 		image.alt = `لوحة ${chapter.title}`
 		image.width = 1200
