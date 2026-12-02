@@ -22,6 +22,7 @@
 }
 .page.title .title-resume-card.is-atlas .title-resume-detail {
   color: #b8d1cf;
+  line-height: 1.7;
   max-width: none;
   overflow: visible;
   overflow-wrap: anywhere;
@@ -51,6 +52,15 @@
   .page.title .title-resume-card.is-atlas {
     min-height: 112px;
   }
+}
+
+@media (max-width: 440px) {
+  /* Keep decorative marks out of the column that wraps the investigator’s notes. */
+  .page.title .title-resume-card.is-atlas {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    column-gap: 6px;
+  }
+  .page.title .title-resume-card.is-atlas .title-resume-mark { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

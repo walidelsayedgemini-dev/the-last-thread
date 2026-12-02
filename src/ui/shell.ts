@@ -177,6 +177,7 @@ export class Shell {
     const continueTitle = resume && h('button', {
       class: `title-resume-card is-primary ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
       type: 'button', 'data-entry-action': 'resume',
+      ...(resume.source === 'atlas' ? { 'aria-describedby': 'resume-observed resume-pending' } : {}),
       onclick: () => { if (this.act.continueTitle) this.act.continueTitle(resume); else this.go('profiles', 'title') },
       'aria-label': resume.source === 'atlas'
         ? `تابع دفتر الأثر${resume.placeLabel ? ` من ${resume.placeLabel}` : ''}`
@@ -191,9 +192,9 @@ export class Shell {
           : `من ${resume.locationLabel}`),
         resume.source === 'story' && resume.lastDiscovery && h('span', { class: 'title-resume-detail' }, `آخر خيط: ${resume.lastDiscovery}`),
         resume.source === 'story' && resume.goal && h('span', { class: 'title-resume-detail' }, `الخطوة الجاية: ${resume.goal}`),
-        resume.source === 'atlas' && h('span', { class: 'title-resume-detail' },
-          `آخر حاجة لاحظتها: ${resume.lastObservation ?? resume.lastClue ?? 'لسه مفيش ملاحظة متسجلة — افحص مشهد متاح.'}`),
-        resume.source === 'atlas' && h('span', { class: 'title-resume-detail' },
+        resume.source === 'atlas' && h('span', { class: 'title-resume-detail', id: 'resume-observed' },
+          `آخر حاجة لاحظتها: ${resume.lastClue && resume.lastObservation && !resume.lastObservation.includes(resume.lastClue) ? resume.lastClue + ' — ' : ''}${resume.lastObservation ?? resume.lastClue ?? 'لسه مفيش ملاحظة متسجلة — افحص مشهد متاح.'}`),
+        resume.source === 'atlas' && h('span', { class: 'title-resume-detail', id: 'resume-pending' },
           `السؤال اللي لسه مفتوح: ${resume.openQuestion ?? (resume.solved ? 'مفيش سؤال مفتوح دلوقتي — اختار مشهد تاني.' : 'لسه مفيش سؤال — افحص الملاحظة الأول.')}`)),
       h('span', { class: 'title-resume-arrow', 'aria-hidden': true }, '←'))
     const secondary = h('div', { class: 'title-secondary' },
