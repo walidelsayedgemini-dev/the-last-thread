@@ -274,6 +274,45 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.72em; background: #000a
 .title-action.is-primary .title-action-copy small { color: #f0c5bd; }
 .title-action.is-primary .title-action-arrow { color: #ffe1d8; }
 .title-action.is-primary:hover { background: linear-gradient(105deg, #791820, #bd202d 72%, #841720); }
+.title-menu-primary { display: grid; gap: 9px; }
+.title-resume-card {
+  width: 100%; min-height: 104px; display: grid; grid-template-columns: 36px minmax(0, 1fr) 22px; align-items: center; gap: 12px;
+  padding: 12px 13px; color: var(--bone); text-align: start; background: linear-gradient(110deg, #18272a, #0d171b);
+  border: 1px solid #65cbd055; border-inline-start: 3px solid var(--cyan); box-shadow: inset 0 1px #ffffff0a, 0 8px 24px #0005;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.title-resume-card:hover { transform: translateX(-3px); border-color: var(--cyan); background: linear-gradient(110deg, #20353a, #111d20); box-shadow: 0 10px 26px #0007; }
+.title-resume-card:focus-visible, .title-season-card:focus-visible { outline: 2px solid #f27070; outline-offset: 3px; }
+.title-resume-mark { display: grid; place-items: center; width: 32px; height: 32px; color: var(--cyan); border: 1px solid #65cbd066; font: 700 .72rem var(--display); }
+.title-resume-copy { min-width: 0; display: grid; gap: 2px; }
+.title-resume-copy b { color: #f0eee5; font: 600 1.05rem var(--display); }
+.title-resume-eyebrow { color: #9ed9d5; font-size: .68rem; letter-spacing: .07em; }
+.title-resume-location { color: #d6cec0; font-size: .78rem; line-height: 1.45; }
+.title-resume-detail { overflow: hidden; color: #aebfbe; font-size: .7rem; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.title-resume-arrow { color: var(--cyan); font-size: 1.2rem; transition: transform 180ms ease; }
+.title-resume-card:hover .title-resume-arrow { transform: translateX(-4px); }
+.title-resume-card.is-story { border-inline-start-color: var(--gold); border-color: #c9aa7855; background: linear-gradient(110deg, #292218, #15120f); }
+.title-resume-card.is-story .title-resume-mark, .title-resume-card.is-story .title-resume-eyebrow, .title-resume-card.is-story .title-resume-arrow { color: var(--gold); }
+.title-secondary { display: grid; gap: 9px; margin-top: 15px; padding-top: 14px; border-top: 1px solid #e9e2d018; }
+.title-secondary h3 { margin: 0; color: #9d9588; font-size: .72rem; font-weight: 700; letter-spacing: .09em; }
+.title-secondary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.title-secondary-grid .title-action { min-height: 56px; grid-template-columns: 28px minmax(0, 1fr); padding: 8px 10px; }
+.title-secondary-grid .title-action-arrow { display: none; }
+.title-season-card {
+  position: relative; min-height: 74px; display: grid; grid-template-columns: minmax(0, 1fr) 72px 28px; align-items: end; gap: 8px; overflow: hidden;
+  padding: 10px 11px; color: #fff; text-align: start; border: 1px solid #d8b77966; border-inline-start: 3px solid var(--gold);
+  background: #101312; isolation: isolate;
+  transition: transform 180ms ease, border-color 180ms ease, filter 180ms ease;
+}
+.title-season-shade { position: absolute; z-index: 0; inset: 0; pointer-events: none; background: linear-gradient(90deg, #080909e8 0%, #101412b8 57%, #080b0bd0 100%); }
+.title-season-copy { min-width: 0; display: grid; gap: 1px; }
+.title-season-copy, .title-season-thumb, .title-season-mark { position: relative; z-index: 1; }
+.title-season-copy small { color: #e5c987; font-size: .61rem; }
+.title-season-copy b { font: 600 .95rem var(--display); }
+.title-season-copy span { overflow: hidden; color: #d0c8b8; font-size: .65rem; text-overflow: ellipsis; white-space: nowrap; }
+.title-season-thumb { width: 72px; height: 52px; border: 1px solid #d8b77988; background-position: center; background-size: cover; box-shadow: 0 4px 12px #0008; }
+.title-season-mark { color: var(--gold); font-size: 1.2rem; }
+.title-season-card:hover { transform: translateY(-2px); border-color: var(--gold); filter: brightness(1.12); }
 .page.title footer {
   position: relative;
   z-index: 1;
@@ -304,7 +343,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.72em; background: #000a
     min-height: min(100svh, 780px);
     max-height: 100svh;
     padding: calc(24px + var(--safe-t)) 20px calc(20px + var(--safe-b));
-    gap: 22px;
+    justify-content: flex-start;
+    gap: 18px;
     overflow-y: auto;
     border-inline: 0;
   }
@@ -321,6 +361,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.72em; background: #000a
   .title-menu { max-width: min(460px, 100%); justify-self: center; padding: 17px; }
   .title-menu-heading { margin-bottom: 10px; }
   .title-action { min-height: 60px; }
+  .title-secondary-grid { grid-template-columns: 1fr; }
+  .title-resume-card { min-height: 96px; }
   .page.title footer { justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 0; padding-top: 10px; font-size: 0.72rem; }
   .title-horizon { height: 34vh; }
   .title-wire { top: 13%; }

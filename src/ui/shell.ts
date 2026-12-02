@@ -13,6 +13,7 @@ import type { GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Settings, SettingsStore } from '../engine/save'
 import { ACHIEVEMENTS, getAchievement } from '../game/achievements'
+import type { TitleResume } from '../game/menuResume'
 import type { Session } from '../game/session'
 import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
 import '../styles/entry-refine.css'
@@ -30,6 +31,10 @@ export type ShellActions = {
   /** Create a profile and start its intro. */
   create(avatar: Partial<Avatar>, mode: GameMode): void
   resume(): void
+  /** Continue the last active story or atlas source from the title screen. */
+  continueTitle?: (resume: TitleResume) => void
+  /** Read the compact title-side resume snapshot without loading atlas content. */
+  titleResume?: () => TitleResume | undefined
   quit(): void
   casefile(): void
   /** Open the persistent trace notebook/atlas when the host wires it. */
@@ -47,6 +52,7 @@ export type ShellActions = {
 }
 
 const ACCENTS = ['#b3121f', '#d9a441', '#3b7ea1', '#5b8c5a', '#8a5aa8', '#e2e2e2']
+const ATLAS_SEASON_PLATE = new URL('../atlas/art/ch01.webp', import.meta.url).href
 
 export class Shell {
   readonly el: HTMLElement
@@ -156,6 +162,41 @@ export class Shell {
       image.src = image.dataset.src
       delete image.dataset.src
     }, 3500 + i * 7000))
+    const resume = this.act.titleResume?.()
+    const continueTitle = resume && h('button', {
+      class: `title-resume-card ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
+      type: 'button', 'data-entry-action': 'resume',
+      onclick: () => this.act.continueTitle?.(resume) ?? this.go('profiles', 'title'),
+      'aria-label': resume.source === 'atlas'
+        ? `تابع دفتر الأثر${resume.placeLabel ? ` من ${resume.placeLabel}` : ''}`
+        : `كمّل التحقيق${resume.locationLabel ? ` من ${resume.locationLabel}` : ''}`,
+    },
+      h('span', { class: 'title-resume-mark', 'aria-hidden': true }, resume.source === 'atlas' ? '◈' : '01'),
+      h('span', { class: 'title-resume-copy' },
+        h('small', { class: 'title-resume-eyebrow' }, resume.source === 'atlas' ? 'آخر دفتر مفتوح' : `آخر ملف · ${resume.playerName}`),
+        h('b', null, resume.source === 'atlas' ? 'تابع دفتر الأثر' : 'كمّل التحقيق'),
+        h('span', { class: 'title-resume-location' }, resume.source === 'atlas'
+          ? `${resume.chapterLabel ?? 'الفصل الأول'}${resume.placeLabel ? ` · ${resume.placeLabel}` : ''}`
+          : `من ${resume.locationLabel}`),
+        resume.source === 'story' && resume.lastDiscovery && h('span', { class: 'title-resume-detail' }, `آخر خيط: ${resume.lastDiscovery}`),
+        resume.source === 'story' && resume.goal && h('span', { class: 'title-resume-detail' }, `الخطوة الجاية: ${resume.goal}`),
+        resume.source === 'atlas' && resume.lastClue && h('span', { class: 'title-resume-detail' }, `آخر أثر: ${resume.lastClue}`),
+        resume.source === 'atlas' && !resume.lastClue && h('span', { class: 'title-resume-detail' }, `${arabicDigits(resume.solved)} أثر مثبت · ${arabicDigits(resume.visited)} مشهد مفتوح`)),
+      h('span', { class: 'title-resume-arrow', 'aria-hidden': true }, '←'))
+    const secondary = h('div', { class: 'title-secondary' },
+      h('h3', null, 'ملفات وأرشيف'),
+      h('div', { class: 'title-secondary-grid' },
+        has && action('ملفات الحفظ', 'اختار ملفاً أو استورد نسخة احتياطية', '٠٣', false, () => this.go('profiles', 'title'), 'profiles'),
+        this.act.atlas && h('button', {
+          class: 'title-season-card', type: 'button', 'data-entry-action': 'atlas',
+          onclick: () => this.act.atlas?.(), 'aria-label': 'افتح موسم الساقية في دفتر الأثر',
+        }, h('span', { class: 'title-season-shade', 'aria-hidden': true }), h('span', { class: 'title-season-copy' },
+          h('small', null, 'موسم الساقية · الفصل الأول'), h('b', null, 'دفتر الأثر'), h('span', null, 'عشر قضايا ميدانية · افتحها من أي مكان')),
+          h('span', { class: 'title-season-thumb', style: { backgroundImage: `url("${ATLAS_SEASON_PLATE}")` }, 'aria-hidden': true }),
+          h('span', { class: 'title-season-mark', 'aria-hidden': true }, '◈')),
+        action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign(), 'memory'),
+        action('الإنجازات', 'شوف الخيوط اللي فتحتها', '◇', false, () => this.go('achievements', 'title'), 'achievements'),
+        action('الإعدادات', 'الصوت وحجم الخط والتباين', '◇', false, () => this.go('settings', 'title'), 'settings')))
     return h('section', { class: 'page title' },
       h('div', { class: 'title-backdrop', 'aria-hidden': true }, slides, h('i', { class: 'title-thread' })),
       h('div', { class: 'title-atmosphere', 'aria-hidden': true },
@@ -174,14 +215,12 @@ export class Shell {
             h('span', { class: 'title-location-rule' }))),
         h('nav', { class: 'title-menu', 'aria-label': 'القائمة الرئيسية' },
           h('p', { class: 'title-menu-heading' }, 'ابدأ التحقيق'),
-          h('div', { class: 'menu' },
-            has && action('كمّل التحقيق', 'افتح ملف الحفظ وشوف آخر دليل', '٠١', true, () => this.go('profiles', 'title')),
-            action('ابدأ مع ياسين', canCreate ? 'ابدأ فورًا في وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', has ? '٠٢' : '٠١', !has, () => this.startYassinStory(), 'quick-yassin'),
-            action('تحقيق جديد', 'خصّص شخصيتك واختار طريقة اللعب', has ? '٠٣' : '٠٢', false, () => this.startCreate(), 'custom-create'),
-            this.act.atlas && action('دفتر الأثر', 'موسم جديد · عشر قضايا ميدانية', '◈', false, () => this.act.atlas?.(), 'atlas'),
-            action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign()),
-            action('الإنجازات', 'شوف الخيوط اللي فتحتها', has ? '٠٤' : '٠٣', false, () => this.go('achievements', 'title')),
-            action('الإعدادات', 'الصوت وحجم الخط والتباين', has ? '٠٥' : '٠٤', false, () => this.go('settings', 'title'))))),
+          h('div', { class: 'title-menu-primary' },
+            action('ابدأ القصة مع ياسين', canCreate ? 'بداية جديدة في وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', '٠١', true, () => this.startYassinStory(), 'quick-yassin'),
+            action('العب بشخصية من اختيارك', 'خصّص شخصيتك واختار طريقة اللعب', '٠٢', false, () => this.startCreate(), 'custom-create'),
+            continueTitle,
+          ),
+          secondary)),
       h('footer', null,
         h('span', null, 'لعبة تحقيق بأجواء نوار'),
         h('span', { class: 'title-footer-divider', 'aria-hidden': true }, '•'),

@@ -8,19 +8,20 @@ describe('entry UX refinement', () => {
   const styleSource = readFileSync(new URL('../src/styles/entry-refine.css', import.meta.url), 'utf8')
 
   it('keeps resume and the full custom route while exposing a guarded Yassin story shortcut', () => {
-    expect(shellSource).toContain("action('كمّل التحقيق'")
-    expect(shellSource).toContain("action('ابدأ مع ياسين'")
+    expect(shellSource).toContain("action('ابدأ القصة مع ياسين'")
     expect(shellSource).toContain("'quick-yassin'")
     expect(shellSource).toContain("this.act.create({ kind: 'yassin'")
     expect(shellSource).toContain("}, 'story')")
     expect(shellSource).toContain('if (!this.s.profiles.canCreate)')
-    expect(shellSource).toContain("action('تحقيق جديد'")
+    expect(shellSource).toContain("action('العب بشخصية من اختيارك'")
     expect(shellSource).toContain("'custom-create'")
+    expect(shellSource).toContain('title-resume-card')
   })
 
   it('exposes the optional atlas route from all requested shell surfaces', () => {
     expect(shellSource).toContain('atlas?: () => void')
-    expect(shellSource).toContain("action('دفتر الأثر'")
+    expect(shellSource).toContain("'data-entry-action': 'atlas'")
+    expect(shellSource).toContain('موسم الساقية')
     expect(shellSource).toContain("file.id === 'case03' && h('button'")
     expect(shellSource).toContain("h('button', { class: 'btn', onclick: () => this.act.atlas?.() }, 'دفتر الأثر')")
   })

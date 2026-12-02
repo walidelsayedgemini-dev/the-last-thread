@@ -27,6 +27,7 @@ import { GameLoop } from './engine/loop'
 import { rootFontSize, SettingsStore, type Settings } from './engine/save'
 import { Session } from './game/session'
 import { buildReturnSummary } from './game/returnSummary'
+import { captureAtlasTitleLabels, markAtlasTitleActive, readTitleResume, saveStoryTitleResume, storyHasStarted, type TitleResume } from './game/menuResume'
 import { haptic, onBackButton } from './services/native'
 import { EventsDb, JsonUrlProvider, type EventsDocument } from './services/eventsDb'
 import { voicePath } from './data/voice'
@@ -225,6 +226,7 @@ async function boot(): Promise<void> {
 
   let memoryView: MemoryView | undefined
   let atlasOpen = false
+  let atlasResumeObserver: MutationObserver | undefined
   // As in Yassin's archive, one device notebook is reachable from every entry point.
   // It never consumes a profile slot or rewrites a completed case.
   async function showAtlas(): Promise<void> {
@@ -234,9 +236,23 @@ async function boot(): Promise<void> {
     try {
       const { openAtlas } = await import('./atlas/view')
       if (shell.screen !== screen) { atlasOpen = false; return }
-      openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: () => { atlasOpen = false } })
+      const stopAtlasTracking = () => {
+        atlasResumeObserver?.disconnect()
+        atlasResumeObserver = undefined
+        atlasOpen = false
+      }
+      openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: stopAtlasTracking })
+      if (auto !== 'story' && auto !== 'realistic') {
+        markAtlasTitleActive()
+        captureAtlasTitleLabels()
+        atlasResumeObserver?.disconnect()
+        atlasResumeObserver = new MutationObserver(() => captureAtlasTitleLabels())
+        atlasResumeObserver.observe(document.body, { childList: true, subtree: true })
+      }
     } catch {
       atlasOpen = false
+      atlasResumeObserver?.disconnect()
+      atlasResumeObserver = undefined
       hud.toast('دفتر الأثر ما تحمّلش. اتأكد من الاتصال وافتحه تاني؛ تقدمك القديم محفوظ.', 'warn')
     }
   }
@@ -244,6 +260,16 @@ async function boot(): Promise<void> {
     play: id => void beginProfile(profiles.select(id)),
     create: (avatar, mode) => void beginProfile(profiles.create(avatar, mode), 'force'),
     resume: () => resume(),
+    titleResume: () => {
+      const saved = readTitleResume()
+      if (!saved) return undefined
+      if (saved.source === 'story' && !profiles.list().some(item => item.id === saved.profileId)) return undefined
+      return saved
+    },
+    continueTitle: (saved: TitleResume) => {
+      if (saved.source === 'atlas') { void showAtlas(); return }
+      void beginProfile(profiles.select(saved.profileId))
+    },
     quit: () => quit(),
     atlas: () => void showAtlas(),
     memoryCampaign: async () => {
@@ -317,6 +343,47 @@ async function boot(): Promise<void> {
     else saveChip.flash(status)
   } })
 
+  function syncStoryTitleResume(force = false): void {
+    const current = session
+    if (!current || (!force && !storyHasStarted(current.progress))) return
+    const summary = buildReturnSummary(current)
+    const place = PLACES[currentPlace]
+    if (!place) return
+    saveStoryTitleResume({
+      profileId: current.profile.id, playerName: current.profile.avatar.name,
+      caseId: current.caseId, caseTitle: summary.caseTitle,
+      locationId: currentPlace, locationLabel: place.name,
+      ...(summary.discoveries[0] ? { lastDiscovery: summary.discoveries[0] } : {}),
+      ...(summary.next ? { goal: summary.next } : {}), started: true,
+    })
+  }
+
+  /** Backfill the optional title sidecar for old profiles without rewriting their saves. */
+  function hydrateTitleResume(): void {
+    const existing = readTitleResume()
+    if (existing?.source === 'atlas') return
+    if (existing?.source === 'story' && profiles.list().some(item => item.id === existing.profileId)) return
+    const candidates = profiles.list().sort((a, b) => b.updatedAt - a.updatedAt)
+    for (const candidate of candidates) {
+      const profile = profiles.get(candidate.id)
+      if (!profile || !storyHasStarted(profile.progress)) continue
+      const restored = new Session(profile, deps())
+      const placeId = nearestPlace(restored.progress.position.zone, restored.progress.position.x, restored.progress.position.z)
+      const place = PLACES[placeId]
+      const summary = buildReturnSummary(restored)
+      saveStoryTitleResume({
+        profileId: profile.id, playerName: profile.avatar.name,
+        caseId: restored.caseId, caseTitle: summary.caseTitle,
+        locationId: placeId, locationLabel: place.name,
+        ...(summary.discoveries[0] ? { lastDiscovery: summary.discoveries[0] } : {}),
+        ...(summary.next ? { goal: summary.next } : {}), started: true,
+      }, profile.updatedAt)
+      break
+    }
+  }
+
+  hydrateTitleResume()
+
   async function beginProfile(profile: Profile | undefined, intro: 'auto' | 'force' | 'skip' = 'auto'): Promise<void> {
     if (!profile) return
     audio.unlock()
@@ -331,13 +398,18 @@ async function boot(): Promise<void> {
     unsubscribeCase = session.onCase(handleCaseEvents)
     audio.startAmbience()
     audio.setArea(currentPlace)
-    const fresh = intro === 'force' || (intro === 'auto' && session.state.evidence.size === 0 && session.progress.playMs < 1000)
+    const titleResume = readTitleResume()
+    const titleStarted = titleResume?.source === 'story' && titleResume.profileId === session.profile.id
+    const fresh = intro === 'force' || (intro === 'auto' && !storyHasStarted(session.progress) && !titleStarted)
     if (fresh) shell.showIntro(session)
     else if (session.state.flags.has('case_solved')) {
       active = false
       audio.stopAmbience()
       shell.showEnding(session)
-    } else startWorld()
+    } else {
+      syncStoryTitleResume()
+      startWorld()
+    }
   }
 
   function startWorld(): void {
@@ -345,6 +417,7 @@ async function boot(): Promise<void> {
     shell.go('none')
     paused = false
     active = true
+    syncStoryTitleResume(true)
     investigation.show(session, currentPlace)
     if (session.state.flags.has(`ch_seen_${story.current(session).id}`)) arrival.show(PLACES[currentPlace], formatClock(session.clock.hour))
     hud.show(true)
@@ -369,6 +442,7 @@ async function boot(): Promise<void> {
     const place = PLACES[first]
     session.setPosition(place.district, place.pos.x, place.pos.z, 0)
     session.save()
+    syncStoryTitleResume()
     unsubscribeCase?.()
     unsubscribeCase = session.onCase(handleCaseEvents)
     shell.showIntro(session)
@@ -384,6 +458,7 @@ async function boot(): Promise<void> {
     const place = PLACES[first]
     session.setPosition(place.district, place.pos.x, place.pos.z, 0)
     session.save()
+    syncStoryTitleResume()
     shell.showIntro(session)
   }
 
@@ -449,6 +524,7 @@ async function boot(): Promise<void> {
     currentPlace = id
     session.setPosition(place.district, place.pos.x, place.pos.z, 0)
     session.save()
+    syncStoryTitleResume()
     if (before !== place.district) audio.playMusic(musicFor(id), { loop: true })
     if (before !== place.district) tutorial.action('travel')
     hud.hideNarration()
@@ -478,6 +554,7 @@ async function boot(): Promise<void> {
     audio.play('ui')
     // Save on the way out and hold every sound: the bed, the music element and any voice.
     session?.save()
+    syncStoryTitleResume()
     speech.stop()
     audio.pauseAll()
   }
@@ -509,6 +586,7 @@ async function boot(): Promise<void> {
     recap.hide()
     recapShown = false
     session?.save()
+    syncStoryTitleResume()
     unsubscribeCase?.()
     unsubscribeCase = undefined
     audio.stopAmbience()
@@ -536,6 +614,7 @@ async function boot(): Promise<void> {
       story.hide()
       hud.show(false)
       investigation.hide()
+      syncStoryTitleResume()
       shell.showEnding(session)
     }, 900)
   }
@@ -565,6 +644,7 @@ async function boot(): Promise<void> {
     caseFile.refresh()
     investigation.refresh()
     checkAchievements()
+    syncStoryTitleResume()
     if (changes.some(change => change.type === 'flag' && change.id === 'case_solved')) scheduleEnding()
     else window.setTimeout(storyCheck, 900)
   }
@@ -625,9 +705,10 @@ async function boot(): Promise<void> {
       () => {
         tutorial.action('talk')
         session?.save()
-        investigation.refresh()
-        checkAchievements()
-        window.setTimeout(storyCheck, 400)
+    investigation.refresh()
+    checkAchievements()
+    syncStoryTitleResume()
+    window.setTimeout(storyCheck, 400)
       },
       () => session?.flushDialogue(dlg),
       {
@@ -650,6 +731,7 @@ async function boot(): Promise<void> {
     else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
     else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
     session.save()
+    syncStoryTitleResume()
     checkAchievements()
   }
 
@@ -734,7 +816,7 @@ async function boot(): Promise<void> {
     if (shell.screen !== 'title' && shell.screen !== 'boot') { shell.key(new KeyboardEvent('keydown', { code: 'Escape' })); return true }
     return false
   })
-  window.addEventListener('pagehide', () => session?.save())
+  window.addEventListener('pagehide', () => { session?.save(); syncStoryTitleResume() })
 
   let clockRefresh = 0
   const loop = new GameLoop({
