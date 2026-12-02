@@ -130,7 +130,7 @@
   background: none; border: none; padding: 0; color: #fff; direction: rtl;
   animation: inv-pin-in 0.5s ease-out both; animation-delay: calc(0.35s + var(--i, 0) * 0.12s);
 }
-@keyframes inv-pin-in { from { opacity: 0; transform: translate(-50%, -30%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes inv-pin-in { from { opacity: 0; } to { opacity: 1; } }
 .inv-pin-dot {
   position: relative; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none;
   font-size: 1.25rem; font-weight: 800; color: #fff;
@@ -181,7 +181,7 @@
   pointer-events: auto;
   animation: inv-person-in 0.6s ease-out both; animation-delay: 0.5s;
 }
-@keyframes inv-person-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes inv-person-in { from { opacity: 0; } to { opacity: 1; } }
 .inv-person-art {
   width: 128px; height: 160px; border-radius: 12px 12px 0 0; overflow: hidden; display: grid; place-items: center;
   border: 2px solid color-mix(in srgb, var(--accent, #c9aa78) 70%, #fff 0%); border-bottom: none;
@@ -701,6 +701,12 @@ body.investigation-active #ui::after { opacity: .025; animation: none; }
 
 /* Short landscape phones: keep the goal legible while preserving a useful strip of scene. */
 @media (max-height: 520px) and (max-width: 760px) and (orientation: landscape) {
+  .inv-body { grid-template-rows: minmax(0, 1fr) auto; }
+  .inv-stage { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+  .inv-guide { position: relative; inset: auto; grid-row: 1; width: auto; max-width: none; margin: 6px; }
+  .inv-pins { position: relative; inset: auto; grid-row: 2; min-height: 0; }
+  .inv-drawer { position: relative; inset: auto; grid-row: 2; grid-column: 1; width: auto !important; }
+  .inv-drawer-body { width: auto; }
   .inv-header { padding: 4px 9px; }
   .inv-where b { font-size: 1rem; }
   .inv-actions { gap: 3px; }

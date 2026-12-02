@@ -9,6 +9,7 @@
     "preview": "vite preview --config scripts/manus-game-assets/vite.config.mjs --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:landscape": "node tests/landscape-pins.mjs",
     "smoke": "node scripts/smoke.mjs",
     "manus:build-source": "tsc --noEmit && vite build && node scripts/check-size.mjs",
     "android:add": "cap add android",

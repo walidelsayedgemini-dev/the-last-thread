@@ -59,11 +59,15 @@ export class InvestigationView {
   private realMap?: RealMapInstance
   private realMapLoading?: Promise<void>
   private destination?: HTMLDialogElement
+  private pinResizeObserver?: ResizeObserver
 
   constructor(private readonly d: InvestigationDeps) {
     this.el = h('main', { class: 'investigation', hidden: true, 'aria-label': 'واجهة التحقيق' })
     this.drawerOpen = window.matchMedia?.(WIDE).matches ?? false
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.layoutPins()).observe(this.el)
+    if (typeof ResizeObserver !== 'undefined') {
+      this.pinResizeObserver = new ResizeObserver(() => this.layoutPins())
+      this.pinResizeObserver.observe(this.el)
+    }
   }
 
   get currentPlace(): PlaceId {
@@ -215,73 +219,124 @@ export class InvestigationView {
         this.drawer(s, place)),
       this.mobileNav(s),
     )
-    if (this.tab === 'scene') this.layoutPins()
+    this.pinResizeObserver?.disconnect()
+    this.pinResizeObserver?.observe(this.el)
+    if (this.tab === 'scene') {
+      const surface = this.el.querySelector<HTMLElement>('.inv-pins')
+      if (surface) this.pinResizeObserver?.observe(surface)
+      for (const pin of this.el.querySelectorAll<HTMLElement>('.inv-pin')) this.pinResizeObserver?.observe(pin)
+      this.layoutPins()
+      // A short-landscape scene uses a flow row for the guide. The first synchronous pass can
+      // see the row before grid track sizing settles; repeat once after layout without waiting
+      // for an image load or a viewport resize.
+      requestAnimationFrame(() => {
+        if (!this.el.hidden && this.tab === 'scene') this.layoutPins()
+      })
+    }
     else if (this.mapKind === 'real') this.loadRealMap()
   }
   /**
    * Pins are authored as percentages of the 16:9 photograph, but the photo is cropped with
-   * object-fit: cover. Map each pin onto the visible crop, keep it fully on screen, out from under
-   * the guide / standees / drawer tab, and away from other pins.
+   * object-fit: cover. Map each pin onto the visible crop, then choose a reachable position in
+   * the actual pin layer. This deliberately treats the guide, drawer tab, standees, and earlier
+   * pins as obstacles instead of relying on z-index: a visible pin that loses elementFromPoint is
+   * not an accessible clue.
    */
   private layoutPins(): void {
     const stage = this.el.querySelector<HTMLElement>('.inv-stage')
+    const surface = stage?.querySelector<HTMLElement>('.inv-pins')
     const pins = [...this.el.querySelectorAll<HTMLElement>('.inv-pin')]
-    if (!stage || pins.length === 0 || this.el.hidden) return
-    const W = stage.clientWidth
-    const H = stage.clientHeight
-    if (!W || !H) return
+    if (!stage || !surface || pins.length === 0 || this.el.hidden) return
+    const stageW = stage.clientWidth
+    const stageH = stage.clientHeight
+    const W = surface.clientWidth
+    const H = surface.clientHeight
+    if (!stageW || !stageH || !W || !H) return
+
     const photo = stage.querySelector<HTMLImageElement>('.inv-photo')
     const ratio = photo?.naturalWidth && photo.naturalHeight ? photo.naturalWidth / photo.naturalHeight : 16 / 9
-    const scale = Math.max(W / ratio, H)
+    const scale = Math.max(stageW / ratio, stageH)
     const iw = scale * ratio
     const ih = scale
-    const ox = (W - iw) / 2
-    const oy = (H - ih) / 2
-    const box = stage.getBoundingClientRect()
+    const ox = (stageW - iw) / 2
+    const oy = (stageH - ih) / 2
+    const stageBox = stage.getBoundingClientRect()
+    const surfaceBox = surface.getBoundingClientRect()
+    const x = surfaceBox.left - stageBox.left
+    const y = surfaceBox.top - stageBox.top
     const rel = (el: Element | null) => {
       const r = el?.getBoundingClientRect()
-      return r && r.width > 0 ? { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top } : undefined
+      return r && r.width > 0 && r.height > 0
+        ? { l: r.left - surfaceBox.left, r: r.right - surfaceBox.left, t: r.top - surfaceBox.top, b: r.bottom - surfaceBox.top }
+        : undefined
     }
-    const guide = rel(stage.querySelector('.inv-guide'))
-    const people = [...stage.querySelectorAll('.inv-person')].map(person => rel(person)).filter((box): box is NonNullable<typeof box> => !!box)
-    const margin = 8
-    const guideBelow = !!guide && guide.t > H / 2
-    const top = (guide && !guideBelow ? guide.b : 0) + margin
-    const placed: { l: number; r: number; t: number; b: number }[] = []
+    // The short-landscape CSS puts the guide and drawer in flow, but retaining them here makes
+    // the algorithm safe if a later breakpoint or a user font size makes either overlap the layer.
+    const obstacles = [
+      rel(stage.querySelector('.inv-guide')),
+      rel(this.el.querySelector('.inv-drawer-toggle')),
+      ...[...stage.querySelectorAll('.inv-person')].map(person => rel(person)),
+    ].filter((box): box is NonNullable<typeof box> => !!box && box.r > 0 && box.l < W && box.b > 0 && box.t < H)
+    const largestPin = Math.max(...pins.map(pin => pin.offsetHeight))
+    // Preserve the normal 8px breathing room, but do not force a 54px target out of a 58px
+    // short-landscape row. The drawer is in flow there, so a 0–2px edge margin is safer than
+    // letting the button spill into the next control.
+    const margin = Math.max(0, Math.min(8, (H - largestPin) / 2))
+    type Box = { l: number; r: number; t: number; b: number }
+    const placed: Box[] = []
+    const overlaps = (a: Box, b: Box, gap = 0) => a.l < b.r + gap && a.r > b.l - gap && a.t < b.b + gap && a.b > b.t - gap
+    const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+
     const positions = pins.map(pin => ({ pin, pw: pin.offsetWidth, ph: pin.offsetHeight })).map(({ pin, pw, ph }) => {
-      let x = ox + (Number(pin.dataset.x) / 100) * iw
-      let y = oy + (Number(pin.dataset.y) / 100) * ih
-      if (W <= 540 && pin.classList.contains('opening-thread')) {
-        x = W * 0.61
-        y = H * 0.55
+      let desiredX = ox + (Number(pin.dataset.x) / 100) * iw - x
+      let desiredY = oy + (Number(pin.dataset.y) / 100) * ih - y
+      if (stageW <= 540 && pin.classList.contains('opening-thread')) {
+        desiredX = W * 0.61
+        desiredY = H * 0.55
       }
-      x = Math.max(margin + pw / 2, Math.min(W - margin - pw / 2, x))
-      const bottomAt = (cx: number) => Math.min(H, guide && guideBelow ? guide.t : H,
-        ...people.filter(person => cx + pw / 2 > person.l - margin && cx - pw / 2 < person.r + margin).map(person => person.t)) - margin
-      // Short landscapes may have no vertical room above a standee. Try a free side instead
-      // of clamping into its portrait; the people container itself spans the whole stage.
-      if (bottomAt(x) - top < ph) {
-        const candidates = [margin + pw / 2, W - margin - pw / 2,
-          ...people.flatMap(person => [person.l - margin - pw / 2, person.r + margin + pw / 2])]
-          .filter(cx => cx >= margin + pw / 2 && cx <= W - margin - pw / 2 && bottomAt(cx) - top >= ph)
-          .sort((a, b) => Math.abs(a - x) - Math.abs(b - x))
-        if (candidates.length) x = candidates[0]
-      }
-      const bottom = bottomAt(x)
-      y = Math.max(top + ph / 2, Math.min(bottom - ph / 2, y))
-      // Nudge down (then up) until it no longer collides with an already placed pin.
-      const hits = (cy: number) => placed.some(p => x - pw / 2 < p.r && x + pw / 2 > p.l && cy - ph / 2 < p.b + 4 && cy + ph / 2 > p.t - 4)
-      if (hits(y)) {
-        const step = ph / 2
-        for (let k = 1; k < 12; k++) {
-          const down = y + k * step
-          const up = y - k * step
-          if (down + ph / 2 <= bottom && !hits(down)) { y = down; break }
-          if (up - ph / 2 >= top && !hits(up)) { y = up; break }
+      const xMin = margin + pw / 2
+      const xMax = Math.max(xMin, W - margin - pw / 2)
+      const xCandidates = new Set<number>([
+        clamp(desiredX, xMin, xMax), xMin, xMax, W * .2, W * .4, W * .6, W * .8,
+        ...obstacles.flatMap(obstacle => [obstacle.l - margin - pw / 2, obstacle.r + margin + pw / 2]),
+        ...placed.flatMap(previous => [previous.l - 6 - pw / 2, previous.r + 6 + pw / 2]),
+      ])
+      const candidates: { x: number; y: number; score: number; box: Box }[] = []
+      for (const rawX of xCandidates) {
+        const x = clamp(rawX, xMin, xMax)
+        let intervals = [{ top: margin + ph / 2, bottom: H - margin - ph / 2 }]
+        for (const obstacle of obstacles) {
+          if (x + pw / 2 <= obstacle.l - margin || x - pw / 2 >= obstacle.r + margin) continue
+          const before = obstacle.t - margin - ph / 2
+          const after = obstacle.b + margin + ph / 2
+          intervals = intervals.flatMap(interval => [
+            ...(before > interval.top ? [{ top: interval.top, bottom: Math.min(interval.bottom, before) }] : []),
+            ...(after < interval.bottom ? [{ top: Math.max(interval.top, after), bottom: interval.bottom }] : []),
+          ])
+        }
+        for (const interval of intervals) {
+          if (interval.bottom < interval.top) continue
+          const ys = [clamp(desiredY, interval.top, interval.bottom), interval.top, interval.bottom,
+            ...placed.flatMap(previous => [previous.t - margin - ph / 2, previous.b + margin + ph / 2])]
+          for (const y of ys) {
+            const box = { l: x - pw / 2, r: x + pw / 2, t: y - ph / 2, b: y + ph / 2 }
+            if (box.t < margin || box.b > H - margin || obstacles.some(obstacle => overlaps(box, obstacle, margin)) || placed.some(previous => overlaps(box, previous, 6))) continue
+            candidates.push({ x, y, box, score: Math.abs(x - desiredX) + Math.abs(y - desiredY) })
+          }
         }
       }
-      placed.push({ l: x - pw / 2, r: x + pw / 2, t: y - ph / 2, b: y + ph / 2 })
-      return { pin, x, y }
+      // A last-resort position is still kept visible and focusable if a user-selected font makes
+      // the scene physically too small for every ideal separation; the normal landscape sizes
+      // above always find a non-overlapping candidate.
+      const pick = candidates.sort((a, b) => a.score - b.score)[0]
+      if (!pick) {
+        const x = clamp(desiredX, xMin, xMax)
+        const y = clamp(desiredY, margin + ph / 2, Math.max(margin + ph / 2, H - margin - ph / 2))
+        placed.push({ l: x - pw / 2, r: x + pw / 2, t: y - ph / 2, b: y + ph / 2 })
+        return { pin, x, y }
+      }
+      placed.push(pick.box)
+      return { pin, x: pick.x, y: pick.y }
     })
     for (const { pin, x, y } of positions) {
       pin.style.left = `${Math.round(x)}px`
