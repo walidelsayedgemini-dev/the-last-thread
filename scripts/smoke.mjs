@@ -96,7 +96,7 @@ try {
   assert(await sceneButton.evaluate(el => el === document.activeElement), 'Shift+Tab should move focus to the previous control')
   const recapKeyboard = await page.evaluate(() => {
     const recap = window.__ltt.recap
-    recap.show({ caseTitle: 'اختبار', next: 'اختبار' }, () => {})
+    recap.show({ caseTitle: 'اختبار', discoveries: [], people: [], next: 'اختبار' }, () => {})
     const tabPrevented = [false, true].map(shiftKey => {
       const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', shiftKey, bubbles: true, cancelable: true })
       document.dispatchEvent(event)
@@ -192,8 +192,19 @@ try {
   await page.locator('.inv-nav-btn').nth(1).click()
   await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
   await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
-  const mapScope = page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' })
-  assert(await mapScope.count() === 1, 'the real map should start in show-all scope and offer a regional focus')
+  const mapScope = page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض المنطقة' })
+  assert(await mapScope.count() === 1, 'the real map should start focused on the player and offer a district view')
+  assert(await page.evaluate(() => window.__ltt.investigation.realMap.scope) === 'focus', 'the real map did not start focused on the player and objective')
+  const visibleMarkers = () => page.evaluate(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    if (!canvas) return 0
+    return [...document.querySelectorAll('.rm-canvas .leaflet-marker-icon')].filter(el => {
+      const r = el.getBoundingClientRect()
+      return getComputedStyle(el).display !== 'none' && r.right > canvas.left && r.left < canvas.right && r.bottom > canvas.top && r.top < canvas.bottom
+    }).length
+  })
+  const focusedMarkers = await visibleMarkers()
+  assert(focusedMarkers > 0, 'focused real map did not show the player marker')
   const accessibleGoal = await page.evaluate(() => {
     const marker = document.querySelector('.rm-pin.goal')?.parentElement
     return { count: document.querySelectorAll('.rm-pin.goal').length, note: document.querySelector('.rm-goal')?.textContent,
@@ -221,14 +232,23 @@ try {
     const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
     return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
   })
-  assert(allMarkers > 5 && await markerVisible(), `show-all map did not display places around Mahmoud’s house (${allMarkers} markers)`)
+  assert(allMarkers > 5 && await markerVisible(), `focused map did not display Mahmoud’s house (${allMarkers} markers)`)
   await mapScope.click()
   await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).waitFor({ state: 'visible' })
-  await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length < count, allMarkers)
-  assert(await page.locator('.rm-canvas .leaflet-marker-icon').count() < allMarkers, 'regional focus did not narrow the visible marker set')
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    if (!canvas) return false
+    return [...document.querySelectorAll('.rm-canvas .leaflet-marker-icon')].filter(el => {
+      const r = el.getBoundingClientRect()
+      return getComputedStyle(el).display !== 'none' && r.right > canvas.left && r.left < canvas.right && r.bottom > canvas.top && r.top < canvas.bottom
+    }).length > 1
+  })
+  const districtMarkers = await visibleMarkers()
+  assert(await page.evaluate(() => window.__ltt.investigation.realMap.scope) === 'district' && districtMarkers > 1, 'district scope did not show multiple local markers')
   await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).click()
-  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).waitFor({ state: 'visible' })
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على الهدف' }).waitFor({ state: 'visible' })
   await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length === count, allMarkers)
+  assert(await page.evaluate(() => window.__ltt.investigation.realMap.scope) === 'all' && await visibleMarkers() >= focusedMarkers, 'all scope did not restore the world map view')
 
   const panMapAway = async () => {
     const box = await page.locator('.rm-canvas').boundingBox()
@@ -302,7 +322,7 @@ try {
     throw new Error(`reopening the real map did not refit the current place: ${JSON.stringify(mapState)}`)
   }
   assert(await markerVisible(), 'reopening the real-map tab did not refit the current place after panning away')
-  assert(await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).count() === 1, 'reopened real map did not default to show-all scope')
+  assert(await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على الهدف' }).count() === 1, 'reopened real map did not preserve the all-places scope')
   await page.evaluate(() => {
     const map = window.__ltt.investigation.realMap
     map.loaded = 0; map.failed = 0; map.reportedBad = false

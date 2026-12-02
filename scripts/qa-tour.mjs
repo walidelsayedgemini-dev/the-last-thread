@@ -11,6 +11,7 @@ const VIEWPORTS = (process.env.VP ?? 'desk:1280x800,phone:390x844,small:1024x600
 })
 const report = []
 const note = (vp, where, kind, detail) => report.push({ vp, where, kind, detail })
+const TILE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
 
 // Layout probe executed in the page: elements spilling out of the viewport, clipped text, tiny tap targets,
 // and overlaps between the important floating widgets.
@@ -37,7 +38,8 @@ const probe = () => {
     if (!anc && (r.right > vw + 2 || r.left < -2) && getComputedStyle(el).position !== 'fixed') issues.push(['offscreen-x', label(el), Math.round(r.left), Math.round(r.right)])
     // interactive things must be reachable
     if (el.matches('button, a, [role=button], input, select')) {
-      if (r.right > vw + 1 || r.left < -1 || r.bottom > vh + 1 || r.top < -1) {
+      // Leaflet keeps every marker mounted so users can pan to remote places; off-viewport markers are expected.
+      if (!el.matches('.leaflet-marker-icon') && (r.right > vw + 1 || r.left < -1 || r.bottom > vh + 1 || r.top < -1)) {
         if (!anc || (() => { const a = anc.getBoundingClientRect(); return r.right > a.right + 1 && getComputedStyle(anc).overflowX !== 'auto' })()) issues.push(['button-outside', label(el), Math.round(r.left), Math.round(r.top)])
       }
       if ((r.width < 32 || r.height < 28) && !el.closest('.cf-tabs')) issues.push(['small-target', label(el), Math.round(r.width), Math.round(r.height)])
@@ -108,6 +110,9 @@ const probe = () => {
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] })
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, locale: 'ar-EG', hasTouch: vp.name !== 'desk' && vp.name !== 'small', isMobile: vp.name === 'phone' || vp.name === 'land' })
+  // Keep optional third-party map tiles deterministic; first-party HTTP/page/request errors remain reported.
+  await ctx.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: TILE_PNG }))
+  await ctx.route('https://server.arcgisonline.com/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: TILE_PNG }))
   const shot = async (page, name) => {
     await page.waitForTimeout(250)
     const issues = await page.evaluate(probe)

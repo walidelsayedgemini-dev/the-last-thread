@@ -38,11 +38,11 @@ jobs:
       - name: Typecheck
         run: pnpm exec tsc --noEmit
 
-      - name: Unit tests
-        run: pnpm test
-
       - name: Production build and size budget
         run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test
 
       - name: Smoke playthrough
         run: SHOTS_DIR=artifacts/smoke pnpm smoke
@@ -57,6 +57,9 @@ jobs:
 
       - name: QA tour
         run: mkdir -p artifacts/qa && BASE=http://127.0.0.1:4173/ node scripts/qa-tour.mjs artifacts/qa
+
+      - name: Atlas UI tour
+        run: BASE=http://127.0.0.1:4173/ node scripts/atlas-tour.mjs
 
       - name: Upload screenshots and reports
         if: always()

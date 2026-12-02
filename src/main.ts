@@ -224,11 +224,28 @@ async function boot(): Promise<void> {
   })
 
   let memoryView: MemoryView | undefined
+  let atlasOpen = false
+  // As in Yassin's archive, one device notebook is reachable from every entry point.
+  // It never consumes a profile slot or rewrites a completed case.
+  async function showAtlas(): Promise<void> {
+    if (atlasOpen) return
+    atlasOpen = true
+    const screen = shell.screen
+    try {
+      const { openAtlas } = await import('./atlas/view')
+      if (shell.screen !== screen) { atlasOpen = false; return }
+      openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: () => { atlasOpen = false } })
+    } catch {
+      atlasOpen = false
+      hud.toast('دفتر الأثر ما تحمّلش. اتأكد من الاتصال وافتحه تاني؛ تقدمك القديم محفوظ.', 'warn')
+    }
+  }
   const shell = new Shell({ settings, profiles, audio }, {
     play: id => void beginProfile(profiles.select(id)),
     create: (avatar, mode) => void beginProfile(profiles.create(avatar, mode), 'force'),
     resume: () => resume(),
     quit: () => quit(),
+    atlas: () => void showAtlas(),
     memoryCampaign: async () => {
       const screen = shell.screen
       try {
@@ -678,6 +695,7 @@ async function boot(): Promise<void> {
 
   // ---- Input and timing ----------------------------------------------------------------------------------------
   window.addEventListener('keydown', event => {
+    if (atlasOpen) return
     if (dialogue.open) {
       if (dialogue.key(event)) event.preventDefault()
       return
@@ -703,6 +721,7 @@ async function boot(): Promise<void> {
   })
   // Android back button: close the innermost layer first; returning false minimises the app.
   onBackButton(() => {
+    if (atlasOpen) { document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', {cancelable: true})); return true }
     if (memoryView?.open) { memoryView.close(); return true }
     if (locker.el.open) { locker.el.close(); return true }
     if (lens.open) { lens.hide(); return true }
