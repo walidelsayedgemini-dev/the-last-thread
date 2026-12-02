@@ -5,8 +5,10 @@ import { objects, tracks, type Exhibit, type Material } from './objectCatalog'
 import type { AtlasLocation } from './types'
 
 const assets = import.meta.glob<string>('./objects/*.{webp,mp3}', {eager:true, query:'?url', import:'default'})
+const previews = import.meta.glob<string>('./object-preview/*.webp', {eager:true, query:'?url', import:'default'})
 const picture=(material:Material)=>assets[`./objects/${material}.webp`]
-export const evidenceThumb=(location:AtlasLocation):string|undefined=>objects[location.id] ? picture(objects[location.id].front.material) : undefined
+const preview=(material:Material,size:'card'|'desk')=>previews[`./object-preview/${material}-${size}.webp`] ?? picture(material)
+export const evidenceThumb=(location:AtlasLocation):string|undefined=>objects[location.id] ? preview(objects[location.id].front.material,'card') : undefined
 const tag=<K extends keyof HTMLElementTagNameMap>(name:K,cl='',text=''):HTMLElementTagNameMap[K]=>{ const e=document.createElement(name); if(cl)e.className=cl; if(text)e.textContent=text; return e }
 const btn=(name:string,label:string,fn:()=>void)=>{const b=tag('button','desk-button',label);b.type='button';b.dataset.lensAction=name;b.addEventListener('click',fn);return b}
 const num=(v:string)=>v.replace(/\d/g,x=>'٠١٢٣٤٥٦٧٨٩'[Number(x)])
@@ -40,10 +42,18 @@ function register():void {
    const tools=tag('div','desk-tools');tools.setAttribute('role','group');tools.setAttribute('aria-label','أدوات فحص الدليل');
    const plus=btn('in','＋',()=>lens.zoomBy(1.5)),minus=btn('out','−',()=>lens.zoomBy(1/1.5)),reset=btn('reset','ضبط',()=>lens.reset());plus.setAttribute('aria-label','تكبير الدليل');minus.setAttribute('aria-label','تصغير الدليل');reset.setAttribute('aria-label','إعادة الدليل إلى حجمه ومكانه الأصليين');
    const flip=btn('flip',object.turn,()=>{this.back=!this.back;lens.reset();renderFace();status.textContent=this.back?object.back.name:object.front.name});flip.classList.add('desk-turn');flip.setAttribute('aria-pressed',String(this.back));tools.append(flip,plus,minus,reset)
-   const redrawZoom=()=>{const s=lens.getState().scale;zoom.value=num(String(Math.round(s*100)))+'٪';minus.disabled=s<=1;plus.disabled=s>=4};this.watcher=new MutationObserver(redrawZoom);this.watcher.observe(surface,{attributes:true,attributeFilter:['data-lens-scale']});redrawZoom()
+   const compact=matchMedia('(max-width: 760px)').matches
+   let currentImg:HTMLImageElement|undefined
+   const redrawZoom=()=>{const s=lens.getState().scale;
+    if(s>1&&currentImg?.dataset.quality==='preview'){
+     // Keep the displayed preview until the original has decoded; never switch a stale face.
+     const target=currentImg,material=(this.back?object.back:object.front).material,full=new Image();target.dataset.quality='loading';full.src=picture(material);
+     void full.decode().then(()=>{if(target.isConnected&&currentImg===target){target.src=full.src;target.dataset.quality='original'}}).catch(()=>{if(target===currentImg){target.dataset.quality='preview'}})
+    }
+    zoom.value=num(String(Math.round(s*100)))+'٪';minus.disabled=s<=1;plus.disabled=s>=4};this.watcher=new MutationObserver(redrawZoom);this.watcher.observe(surface,{attributes:true,attributeFilter:['data-lens-scale']});redrawZoom()
    const observation=(note:string)=>{status.textContent=note}
    const renderFace=()=>{
-    const side=this.back?object.back:object.front;this.dataset.face=this.back?'back':'front';surface.replaceChildren(); const img=tag('img','desk-image');img.src=picture(side.material);img.alt=side.name;img.draggable=false;surface.append(img);caption.textContent=side.name;flip.textContent=this.back?object.restore:object.turn;flip.setAttribute('aria-pressed',String(this.back));
+    const side=this.back?object.back:object.front;this.dataset.face=this.back?'back':'front';surface.replaceChildren(); const img=tag('img','desk-image');currentImg=img;img.decoding='async';img.width=960;img.height=640;img.dataset.quality=compact?'preview':'original';img.src=compact?preview(side.material,'desk'):picture(side.material);img.alt=side.name;img.draggable=false;img.addEventListener('error',()=>{if(img.dataset.quality==='preview'){img.dataset.quality='original';img.src=picture(side.material)}},{once:true});surface.append(img);caption.textContent=side.name;flip.textContent=this.back?object.restore:object.turn;flip.setAttribute('aria-pressed',String(this.back));
     if(side.marks?.length && !(object.mode==='map'&&this.back)){
      const placard=tag('div','desk-ink');placard.dataset.kind=side.material;for(const mark of side.marks){const line=tag('bdi','',mark);if(/\d/.test(mark)&&!/[\u0600-\u06FF]/.test(mark))line.dir='ltr';placard.append(line)}surface.append(placard)
     }
