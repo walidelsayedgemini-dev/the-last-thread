@@ -133,8 +133,14 @@ class AtlasOverlay {
     this.selectedChapterId = state.chapterId || this.selectedChapterId
     // A deliberate back-to-list clears placeId; a reload or exit from a scene resumes that scene.
     this.selectedPlaceId = state.placeId
-    this.inspected = this.selectedPlaceId !== null && this.run.hasInspected(this.selectedPlaceId)
-    this.evidenceDiscussed = this.inspected
+    if (this.selectedPlaceId) this.restoreInspection(this.selectedPlaceId)
+  }
+
+  private restoreInspection(id: string): void {
+    this.inspected = this.run.hasInspected(id)
+    const key = this.keySites.has(keyOf(this.selectedChapterId, id))
+    this.evidenceDiscussed = this.inspected && (!key || this.run.hasDiscussed(id))
+    this.artifactExpanded = this.inspected && key && !this.evidenceDiscussed
   }
 
   open(): void {
@@ -653,6 +659,7 @@ class AtlasOverlay {
   }
 
   private discussEvidence(): void {
+    if (this.selectedPlaceId) this.run.recordDiscussion(this.selectedPlaceId)
     this.evidenceDiscussed = true
     this.artifactExpanded = false
     this.render()
@@ -750,9 +757,7 @@ class AtlasOverlay {
     if (!chapter || !this.chapterUnlocked(chapter.id)) return
     this.selectedPlaceId = id
     this.run.visit(id)
-    this.inspected = this.run.hasInspected(id)
-    this.evidenceDiscussed = this.inspected
-    this.artifactExpanded = false
+    this.restoreInspection(id)
     this.feedback = ''
     this.firstSiteHint = false
     this.render()

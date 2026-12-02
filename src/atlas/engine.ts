@@ -16,6 +16,7 @@ const uniqStrings = (value: unknown): string[] => Array.isArray(value) ? [...new
 export class AtlasEngine {
   readonly state: AtlasState
   private readonly inspections = new Set<string>()
+  private readonly discussions = new Set<string>()
   private readonly key: string
   private readonly catalog: ReadonlyMap<string, AtlasChapter>
   constructor(private readonly chapters: readonly AtlasChapter[], slot: string, private readonly store: StorageAdapter & {readonly isDegraded?: boolean}) {
@@ -39,6 +40,7 @@ export class AtlasEngine {
     this.state = { v: 1, chapterId: chapter.id, placeId, closed, solved, visited }
     // Older saves only recorded visits. A solved clue is verified; a visit alone proves nothing.
     try { for (const id of uniqStrings(JSON.parse(store.get(this.key + '.inspections') ?? '[]'))) if (visited.includes(id)) this.inspections.add(id) } catch { /* optional field notes */ }
+    try { for (const id of uniqStrings(JSON.parse(store.get(this.key + '.discussions') ?? '[]'))) if (this.inspections.has(id)) this.discussions.add(id) } catch { /* optional field notes */ }
   }
   get persistent(): boolean { return !this.store.isDegraded }
   private save(): void { this.store.set(this.key, JSON.stringify(this.state)) }
@@ -61,6 +63,12 @@ export class AtlasEngine {
     if (this.state.placeId !== id || !this.state.visited.includes(id) || this.hasInspected(id)) return
     this.inspections.add(id)
     try { this.store.set(this.key + '.inspections', JSON.stringify([...this.inspections])) } catch { /* usable in memory */ }
+  }
+  hasDiscussed(id: string): boolean { return this.discussions.has(id) || this.state.solved.includes(id) }
+  recordDiscussion(id: string): void {
+    if (this.state.placeId !== id || !this.hasInspected(id) || this.hasDiscussed(id)) return
+    this.discussions.add(id)
+    try { this.store.set(this.key + '.discussions', JSON.stringify([...this.discussions])) } catch { /* usable in memory */ }
   }
   answer(id: string, choice: number): boolean {
     if (this.state.placeId !== id) return false

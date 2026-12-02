@@ -31,6 +31,8 @@ describe('independent field atlas save', () => {
     expect(new AtlasEngine(catalog,'reader',s).hasInspected('a-0')).toBe(false)
     run.recordInspection('b-0');expect(run.hasInspected('b-0')).toBe(false)
     run.recordInspection('a-0');expect(new AtlasEngine(catalog,'reader',s).hasInspected('a-0')).toBe(true)
+    const reopened=new AtlasEngine(catalog,'reader',s);expect(reopened.hasDiscussed('a-0')).toBe(false)
+    reopened.recordDiscussion('a-0');expect(new AtlasEngine(catalog,'reader',s).hasDiscussed('a-0')).toBe(true)
     expect(s.get(key)).toBe(oldNotebook)
     const legacy=new AtlasEngine(catalog,'old',s);legacy.visit('a-1');legacy.answer('a-1',1)
     expect(new AtlasEngine(catalog,'old',s).hasInspected('a-1')).toBe(true)
