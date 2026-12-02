@@ -1,5 +1,6 @@
 import './atlas.css'
 import { chapters, type AtlasChapter, type AtlasLocation } from './content'
+import { createDesk, evidenceThumb } from './evidenceDesk'
 import { makeExhibit } from './exhibits'
 import { AtlasRun } from './progress'
 
@@ -104,8 +105,11 @@ class AtlasOverlay {
   private filterMode: FilterMode = 'all'
   private districtValue = 'all'
   private inspected = false
+  private evidenceDiscussed = false
+  private artifactExpanded = false
   private feedback = ''
   private feedbackKind: 'good' | 'bad' | 'note' = 'note'
+  private firstSiteHint = false
   private didClose = false
   private readonly keySites = new Set<string>()
   private readonly closeHandler: () => void
@@ -121,6 +125,8 @@ class AtlasOverlay {
     this.selectedChapterId = state.chapterId || this.selectedChapterId
     // A deliberate back-to-list clears placeId; a reload or exit from a scene resumes that scene.
     this.selectedPlaceId = state.placeId
+    this.inspected = this.selectedPlaceId !== null && this.locationVisited(this.selectedChapterId, this.selectedPlaceId)
+    this.evidenceDiscussed = this.inspected
   }
 
   open(): void {
@@ -137,7 +143,8 @@ class AtlasOverlay {
     this.dialog.setAttribute('aria-describedby', 'atlas-status')
     this.dialog.addEventListener('cancel', event => {
       event.preventDefault()
-      this.navigateBack()
+      if (this.artifactExpanded) this.closeArtifact()
+      else this.navigateBack()
     })
     this.dialog.addEventListener('keydown', event => this.onKeydown(event))
     this.dialog.addEventListener('close', this.closeHandler)
@@ -233,6 +240,7 @@ class AtlasOverlay {
   }
 
   private onKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('[data-evidence-desk]'))) return
     if (event.key === 'Escape') {
       event.preventDefault()
       this.navigateBack()
@@ -269,7 +277,10 @@ class AtlasOverlay {
       this.run.openChapter(this.selectedChapterId)
       this.selectedPlaceId = null
       this.inspected = false
+      this.evidenceDiscussed = false
+      this.artifactExpanded = false
       this.feedback = ''
+      this.firstSiteHint = false
       this.render()
       requestAnimationFrame(() => this.siteList.querySelector<HTMLButtonElement>(`[data-place-id="${CSS.escape(previousPlaceId)}"]`)?.focus({ preventScroll: true }))
       return
@@ -516,20 +527,96 @@ class AtlasOverlay {
       calloutCopy.append(make('strong', undefined, 'الدليل ما زال مخفيًا'), make('p', undefined, 'افحص المشهد أولًا. لن يظهر الحل قبل أن ترى الأثر بنفسك.'))
       callout.append(make('span', 'atlas-callout-icon', '⌕'), calloutCopy, action)
       body.append(callout)
-    } else {
-      const evidence = make('section', 'atlas-story-block atlas-evidence-block')
-      evidence.append(make('span', 'atlas-step', '٠٢ · الفحص'), make('h3', undefined, 'ماذا وجدت؟'), make('p', undefined, location.observation), make('p', 'atlas-clue', `الأثر: ${location.clue}`))
-      body.append(evidence)
-      if (solved) body.append(this.outcome(location))
-      else body.append(this.puzzle(location))
-      const exhibit = makeExhibit(location.id)
-      if (exhibit) body.append(exhibit)
-    }
-    if (this.feedback) body.append(this.feedbackBox())
+    } else body.append(this.evidenceWorkbench(location, solved))
     const reference = make('p', 'atlas-reference-note', `المشهد ${digits(locationIndex(chapter.id, location.id) + 1)} من الدفتر · ${visited ? 'الأثر مقروء' : 'الأثر لم يُفحص بعد'}`)
     body.append(reference)
     this.detail.append(image, body)
     if (this.run.canConclude(chapter.id)) this.detail.append(this.renderConclusion(chapter))
+  }
+
+  private evidenceWorkbench(location: AtlasLocation, solved: boolean): HTMLElement {
+    const key = this.keySites.has(keyOf(this.selectedChapterId, location.id))
+    const workbench = make('section', 'atlas-workbench')
+    workbench.dataset.atlas = 'workbench'
+    workbench.setAttribute('aria-label', 'الدليل والسؤال في مساحة واحدة')
+
+    const heading = make('div', 'atlas-workbench-heading')
+    heading.append(make('span', 'atlas-step', '٠٢ · الفحص'), make('h3', undefined, 'الدليل والسؤال'))
+    heading.append(make('p', 'atlas-workbench-note', 'الدليل قدامك والسؤال تحته مباشرة؛ افتح الأصل وقت ما تحتاج، من غير ما تفقد موضعك.'))
+    workbench.append(heading)
+
+    if (this.artifactExpanded) {
+      const viewer = make('section', 'atlas-artifact-viewer')
+      viewer.setAttribute('aria-label', `الأصل القابل للفحص: ${location.name}`)
+      const returnButton = button(solved ? 'ارجع للنتيجة' : 'ناقش الدليل', `atlas-button ${solved ? '' : 'atlas-primary'}`.trim())
+      returnButton.dataset.atlas = solved ? 'close-evidence' : 'discuss-evidence'
+      returnButton.addEventListener('click', () => solved ? this.closeArtifact() : this.discussEvidence())
+      viewer.append(returnButton, createDesk(location), make('p', 'atlas-artifact-return-note', solved ? 'الأثر مثبت؛ ارجع للنتيجة من نفس الموضع.' : 'لما تخلص الفحص، ارجع للسؤال من نفس الموضع.'))
+      workbench.append(viewer)
+      if (this.feedback) workbench.append(this.feedbackBox())
+      return workbench
+    }
+
+    const evidence = make('section', 'atlas-evidence-block')
+    evidence.setAttribute('aria-label', `وصف الدليل: ${location.clue}`)
+    const media = make('figure', 'atlas-evidence-media')
+    const thumb = evidenceThumb(location)
+    if (thumb) {
+      const image = document.createElement('img')
+      image.src = thumb
+      image.alt = `مرجع بصري للدليل ${location.clue}`
+      image.loading = 'lazy'
+      media.append(image)
+    } else {
+      const fallback = make('div', 'atlas-evidence-fallback')
+      fallback.append(make('strong', undefined, 'بطاقة ميدانية'), make('span', undefined, `${location.clue} · ${location.id}`), make('small', undefined, 'اقرأ الوصف'))
+      media.append(fallback)
+    }
+    media.append(make('figcaption', undefined, `مرجع الدليل · ${location.clue}`))
+    const copy = make('div', 'atlas-evidence-copy')
+    copy.append(make('h3', undefined, 'ماذا وجدت؟'), make('p', undefined, location.observation), make('p', 'atlas-clue', `الأثر: ${location.clue}`))
+    evidence.append(media, copy)
+    const reopen = button('افتح الدليل بالكامل', 'atlas-button atlas-evidence-open')
+    reopen.dataset.atlas = 'evidence-thumb'
+    reopen.setAttribute('aria-label', `افتح الأصل الكامل للدليل ${location.clue}`)
+    reopen.addEventListener('click', () => this.openArtifact())
+    evidence.append(reopen)
+    workbench.append(evidence)
+
+    if (solved) workbench.append(this.outcome(location))
+    else if (this.evidenceDiscussed || !key) workbench.append(this.puzzle(location))
+    else {
+      const prompt = make('div', 'atlas-evidence-prompt')
+      prompt.append(make('strong', undefined, 'الدليل مفتوح للمراجعة'), make('p', undefined, 'ارجع للأصل أو اضغط «ناقش الدليل» عشان تنقل القراءة للسؤال.'))
+      const discuss = button('ناقش الدليل', 'atlas-button atlas-primary')
+      discuss.dataset.atlas = 'discuss-evidence'
+      discuss.addEventListener('click', () => this.discussEvidence())
+      prompt.append(discuss)
+      workbench.append(prompt)
+    }
+    const exhibit = makeExhibit(location.id)
+    if (exhibit) workbench.append(exhibit)
+    if (this.feedback) workbench.append(this.feedbackBox())
+    return workbench
+  }
+
+  private openArtifact(): void {
+    this.artifactExpanded = true
+    this.render()
+    requestAnimationFrame(() => this.detail.querySelector<HTMLElement>('.atlas-artifact-viewer')?.scrollIntoView({ block: 'nearest' }))
+  }
+
+  private closeArtifact(): void {
+    this.artifactExpanded = false
+    this.render()
+    requestAnimationFrame(() => this.detail.querySelector<HTMLElement>('[data-atlas="outcome"], [data-atlas="question"]')?.scrollIntoView({ block: 'nearest' }))
+  }
+
+  private discussEvidence(): void {
+    this.evidenceDiscussed = true
+    this.artifactExpanded = false
+    this.render()
+    requestAnimationFrame(() => this.detail.querySelector<HTMLElement>('[data-atlas="question"]')?.scrollIntoView({ block: 'nearest' }))
   }
 
   private lockedDetail(chapter: AtlasChapter): HTMLElement {
@@ -540,6 +627,8 @@ class AtlasOverlay {
 
   private puzzle(location: AtlasLocation): HTMLElement {
     const section = make('section', 'atlas-puzzle')
+    section.dataset.atlas = 'question'
+    section.setAttribute('aria-label', 'السؤال والاختيارات')
     section.append(make('span', 'atlas-step', '٠٣ · السؤال'), make('h3', undefined, location.question), make('p', 'atlas-puzzle-note', 'اختيار خاطئ لا يغلق الطريق. اقرأ الأثر مرة أخرى وجرّب من جديد.'))
     const choices = make('div', 'atlas-choices')
     choices.setAttribute('role', 'group')
@@ -570,7 +659,21 @@ class AtlasOverlay {
     box.setAttribute('role', this.feedbackKind === 'bad' ? 'alert' : 'status')
     box.setAttribute('aria-live', 'polite')
     box.tabIndex = -1
-    box.textContent = this.feedback
+    if (this.firstSiteHint) {
+      const dialogue = make('div', 'atlas-feedback-dialogue')
+      const player = make('p', 'atlas-dialogue-line')
+      player.append(make('strong', undefined, 'اللاعب'), make('span', undefined, '«الخيط أحمر وملفوف تلات لفّات. مش دي علامة كفاية؟»'))
+      const yassin = make('p', 'atlas-dialogue-line')
+      yassin.append(make('strong', undefined, 'ياسين'), make('span', undefined, '«ممكن. بس لو فكّيت الخيط ده وربطته على ظرف تاني بنفس اللفّات، إيه اللي يخلّيك تقول إن ده ظرف الساقية؟»'))
+      dialogue.append(player, yassin)
+      box.append(dialogue)
+    } else box.append(make('p', undefined, this.feedback))
+    if (this.firstSiteHint) {
+      const reexamine = button('خلّيني أبصّ على الظرف نفسه تاني.', 'atlas-button atlas-reexamine')
+      reexamine.dataset.atlas = 'reexamine'
+      reexamine.addEventListener('click', () => this.reexamineFirstSite())
+      box.append(reexamine)
+    }
     return box
   }
 
@@ -582,7 +685,10 @@ class AtlasOverlay {
     this.query = ''
     this.search.value = ''
     this.inspected = false
+    this.evidenceDiscussed = false
+    this.artifactExpanded = false
     this.feedback = ''
+    this.firstSiteHint = false
     this.render()
     this.nav.querySelector<HTMLButtonElement>(`[data-chapter-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
   }
@@ -590,10 +696,14 @@ class AtlasOverlay {
   private selectPlace(id: string): void {
     const chapter = this.chapter()
     if (!chapter || !this.chapterUnlocked(chapter.id)) return
+    const wasVisited = this.locationVisited(chapter.id, id)
     this.selectedPlaceId = id
     this.run.visit(id)
-    this.inspected = false
+    this.inspected = wasVisited || this.locationSolved(chapter.id, id)
+    this.evidenceDiscussed = this.inspected
+    this.artifactExpanded = false
     this.feedback = ''
+    this.firstSiteHint = false
     this.render()
     requestAnimationFrame(() => {
       this.detail.scrollTo({ top: 0, behavior: 'auto' })
@@ -604,11 +714,15 @@ class AtlasOverlay {
   private inspect(location: AtlasLocation): void {
     if (!this.locationVisited(this.selectedChapterId, location.id)) this.run.visit(location.id)
     this.inspected = true
+    const isKey = this.keySites.has(keyOf(this.selectedChapterId, location.id))
+    this.evidenceDiscussed = !isKey || this.locationSolved(this.selectedChapterId, location.id)
+    this.artifactExpanded = isKey && !this.evidenceDiscussed
+    this.firstSiteHint = false
     this.feedback = 'اتسجلت الملاحظة في دفتر الأثر. الآن اسأل: أي قراءة تفسرها من غير استعجال؟'
     this.feedbackKind = 'good'
     this.render()
-    this.detail.querySelector<HTMLElement>('.atlas-evidence-block')?.scrollIntoView({ block: 'nearest' })
-    this.detail.querySelector<HTMLButtonElement>('[data-atlas="choice"]')?.focus({ preventScroll: true })
+    this.detail.querySelector<HTMLElement>('.atlas-workbench')?.scrollIntoView({ block: 'nearest' })
+    this.detail.querySelector<HTMLButtonElement>('[data-atlas="discuss-evidence"], [data-atlas="choice"]')?.focus({ preventScroll: true })
   }
 
   private answer(location: AtlasLocation, choice: number): void {
@@ -618,14 +732,29 @@ class AtlasOverlay {
       this.feedback = `صحيح. ${location.reason}`
       this.feedbackKind = 'good'
       this.inspected = true
+      this.evidenceDiscussed = true
+      this.artifactExpanded = false
+      this.firstSiteHint = false
       this.render()
       this.detail.querySelector<HTMLElement>('.atlas-outcome')?.focus({ preventScroll: true })
     } else {
-      this.feedback = 'لسه فيه قراءة أقرب للأثر. مفيش عقوبة ولا حل مكشوف — راجع الملاحظة والحدث وحاول تاني.'
+      this.firstSiteHint = location.id === 'ch01-p01' && location.choices[choice] === 'الخيط الأحمر'
+      this.feedback = this.firstSiteHint
+        ? 'اللاعب: «الخيط أحمر وملفوف تلات لفّات. مش دي علامة كفاية؟» ياسين: «ممكن. بس لو فكّيت الخيط ده وربطته على ظرف تاني بنفس اللفّات، إيه اللي يخلّيك تقول إن ده ظرف الساقية؟»'
+        : 'لسه فيه قراءة أقرب للأثر. مفيش عقوبة ولا حل مكشوف — راجع الملاحظة والحدث وحاول تاني.'
       this.feedbackKind = 'bad'
       this.render()
       this.detail.querySelector<HTMLElement>('[data-atlas="feedback"]')?.focus({ preventScroll: true })
     }
+  }
+
+  private reexamineFirstSite(): void {
+    this.firstSiteHint = false
+    this.feedback = ''
+    this.artifactExpanded = true
+    this.evidenceDiscussed = false
+    this.render()
+    requestAnimationFrame(() => this.detail.querySelector<HTMLButtonElement>('[data-atlas="discuss-evidence"]')?.focus({ preventScroll: true }))
   }
 
   private relevantLocations(chapter: AtlasChapter): AtlasLocation[] {
@@ -687,6 +816,9 @@ class AtlasOverlay {
       this.feedbackKind = 'good'
       this.selectedPlaceId = null
       this.inspected = false
+      this.evidenceDiscussed = false
+      this.artifactExpanded = false
+      this.firstSiteHint = false
     } else {
       this.feedback = 'الاختيار ده مش بيقفل الفصل. مفيش حل مكشوف ولا عقوبة — راجع الأدلة الأساسية الثلاثة وحاول تاني.'
       this.feedbackKind = 'bad'

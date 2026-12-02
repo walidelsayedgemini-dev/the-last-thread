@@ -61,6 +61,9 @@ jobs:
       - name: Atlas UI tour
         run: BASE=http://127.0.0.1:4173/ node scripts/atlas-tour.mjs
 
+      - name: Atlas mobile envelope gestures and clue dialogue
+        run: BASE=http://127.0.0.1:4173/ EVIDENCE_SHOTS=artifacts/evidence node scripts/evidence-touch.mjs
+
       - name: Upload screenshots and reports
         if: always()
         uses: actions/upload-artifact@v7

@@ -398,10 +398,54 @@
 .atlas-conclusion { margin-top: 22px; }
 .atlas-next-chapter { margin-top: 15px; }
 
+.atlas-workbench {
+  margin-top: 16px;
+  padding: 15px;
+  border: 1px solid #d8b97962;
+  border-radius: 5px;
+  background: linear-gradient(145deg, #172b31f2, #101d23f2);
+  box-shadow: 0 14px 34px #0005;
+}
+.atlas-workbench-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 11px; }
+.atlas-workbench-heading h3 { margin: 0; color: #f1e8d8; font-family: 'Reem Kufi', 'Cairo', sans-serif; font-size: 1.1rem; }
+.atlas-workbench-note { max-width: 52ch; margin: 0; color: var(--atlas-muted); font-size: .72rem; line-height: 1.65; }
+.atlas-evidence-block { display: grid; grid-template-columns: minmax(115px, 23%) minmax(0, 1fr); gap: 13px; padding: 11px; border: 1px solid #ffffff1c; border-radius: 4px; background: #0d1b21aa; }
+.atlas-evidence-media { display: flex; min-width: 0; min-height: 112px; flex-direction: column; margin: 0; overflow: hidden; border: 1px solid #d8b97942; background: #15272d; }
+.atlas-evidence-media img { display: block; width: 100%; height: 84px; object-fit: cover; opacity: .86; filter: saturate(.72) contrast(1.08); }
+.atlas-evidence-media figcaption { padding: 5px 7px; color: var(--atlas-gold); font-size: .64rem; line-height: 1.45; }
+.atlas-evidence-fallback { display: grid; min-height: 84px; place-content: center; gap: 2px; padding: 10px; color: #e2bf7e; font-size: .68rem; line-height: 1.55; text-align: center; }
+.atlas-evidence-fallback strong { color: #f0ddb7; font-size: .76rem; }
+.atlas-evidence-fallback span { overflow: hidden; color: var(--atlas-muted); text-overflow: ellipsis; white-space: nowrap; }
+.atlas-evidence-fallback small { color: var(--atlas-cyan); font-size: .62rem; }
+.atlas-evidence-copy { min-width: 0; }
+.atlas-evidence-copy h3 { margin: 0 0 4px; color: #f1e8d8; font-family: 'Reem Kufi', 'Cairo', sans-serif; font-size: 1rem; }
+.atlas-evidence-copy p { margin: 4px 0; color: #d2d8d0; font-size: .8rem; line-height: 1.8; }
+.atlas-evidence-copy .atlas-clue { color: #e2bf7e; }
+.atlas-evidence-open { grid-column: 1 / -1; justify-self: start; min-height: 38px; padding-inline: 12px; font-size: .76rem; }
+.atlas-artifact-viewer { display: grid; gap: 11px; }
+.atlas-artifact-viewer > [data-evidence-desk] { min-width: 0; }
+.atlas-artifact-viewer > [data-atlas="discuss-evidence"], .atlas-artifact-viewer > [data-atlas="close-evidence"] { justify-self: start; }
+.atlas-artifact-return-note { margin: 0; color: var(--atlas-muted); font-size: .73rem; line-height: 1.65; }
+.atlas-artifact-viewer .atlas-button { justify-self: start; }
+.atlas-evidence-prompt { display: grid; gap: 7px; margin-top: 11px; padding: 11px 12px; border-inline-start: 3px solid var(--atlas-gold); background: #d8b9790c; }
+.atlas-evidence-prompt strong { color: #f0ddb7; font-size: .82rem; }
+.atlas-evidence-prompt p { margin: 0; color: var(--atlas-muted); font-size: .73rem; line-height: 1.7; }
+.atlas-evidence-prompt .atlas-button { justify-self: start; }
+.atlas-workbench .atlas-puzzle { margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--atlas-line-soft); }
+.atlas-workbench .atlas-outcome { margin-top: 13px; }
+.atlas-workbench .atlas-exhibit { margin: 15px 0 0; }
+.atlas-workbench .atlas-feedback p { margin: 0; }
+.atlas-feedback-dialogue { display: grid; gap: 7px; }
+.atlas-dialogue-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; align-items: start; }
+.atlas-dialogue-line strong { color: var(--atlas-gold); font-size: .75rem; white-space: nowrap; }
+.atlas-dialogue-line span { color: #e7dcc7; line-height: 1.7; }
+.atlas-reexamine { margin-top: 7px; }
+
 @media (min-width: 681px) {
   .atlas-content.is-scene .atlas-detail { border-radius: 5px; }
   .atlas-content.is-scene .atlas-hero { min-height: 255px; }
   .atlas-content.is-scene .atlas-hero img { min-height: 255px; }
+  .atlas-workbench { max-width: 980px; margin-inline: auto; }
 }
 
 @media (max-width: 680px) {
@@ -432,6 +476,34 @@
   .atlas-content.is-scene .atlas-hero-text { inset: auto 14px 16px; }
   .atlas-content.is-scene .atlas-hero-text h2 { font-size: 1.45rem; line-height: 1.35; }
   .atlas-content.is-scene .atlas-hero-text p:last-child { font-size: .68rem; }
+  .atlas-content.is-scene .atlas-workbench {
+    position: sticky;
+    bottom: max(0px, env(safe-area-inset-bottom));
+    z-index: 5;
+    max-height: min(72dvh, 650px);
+    margin: 11px -1px 0;
+    padding: 12px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-inline: 0;
+    border-radius: 8px 8px 0 0;
+    box-shadow: 0 -13px 30px #0008;
+  }
+  .atlas-workbench-heading { align-items: flex-start; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .atlas-workbench-heading h3 { font-size: 1rem; }
+  .atlas-workbench-note { display: none; }
+  .atlas-evidence-block { grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 9px; }
+  .atlas-evidence-media { min-height: 96px; }
+  .atlas-evidence-media img { height: 68px; }
+  .atlas-evidence-fallback { min-height: 68px; padding: 7px; font-size: .64rem; }
+  .atlas-evidence-copy p { font-size: .88rem; line-height: 1.8; }
+  .atlas-evidence-copy p:not(.atlas-clue) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .atlas-evidence-copy h3 { font-size: .98rem; }
+  .atlas-evidence-open { min-height: 41px; }
+  .atlas-workbench .atlas-puzzle-note { margin-bottom: 6px; }
+  .atlas-artifact-viewer > .atlas-button { position: sticky; top: 0; z-index: 2; width: 100%; }
+  .atlas-evidence-prompt .atlas-button { width: 100%; }
+  .atlas-dialogue-line { grid-template-columns: 4.2rem minmax(0, 1fr); gap: 5px; }
 }
 /* Give the actual place, rather than the navigation, the screen on small devices. */
 @media(max-width:680px){

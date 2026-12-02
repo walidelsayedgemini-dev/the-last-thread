@@ -28,9 +28,25 @@ try{
      const site=file.locations[i],loc=`${id}-p${pad(i+1)}`
      await page.locator(`[data-atlas="site"][data-place-id="${loc}"]`).click()
      assert.equal(await item('choice').count(),0,'must inspect before answering');if(c===0&&i===0) await snap('02-mobile-place')
-     await item('inspect').click(); if(['ch04-p01','ch06-p10','ch08-p20'].includes(loc)) await page.locator('.atlas-exhibit:visible').first().waitFor(); if(c===0&&i===0){await item('choice').nth((site.answer+1)%3).click();assert.equal(await item('choice').count(),3);await snap('03-mobile-question')}
+     await item('inspect').click();
+     if([0,9,19].includes(i)) await item('discuss-evidence').click();
+     if(['ch04-p01','ch06-p10','ch08-p20'].includes(loc)) await page.locator('.atlas-exhibit:visible').first().waitFor();
+     if(c===0&&i===0){
+       const questionText=await item('question').innerText();
+       await item('evidence-thumb').click();
+       await item('discuss-evidence').click();
+       assert.ok((await item('question').innerText()).includes(questionText.split('\n')[1]??site.question));
+       await page.getByRole('button',{name:'الخيط الأحمر'}).click();
+       assert.ok((await item('feedback').innerText()).includes('الخيط أحمر وملفوف تلات لفّات'));
+       assert.equal(await item('choice').count(),3);
+       await item('reexamine').click();
+       await item('discuss-evidence').click();
+       await item('choice').nth((site.answer+1)%3).click();
+       assert.equal(await item('choice').count(),3);
+       await snap('03-mobile-question')
+     }
      await item('choice').nth(site.answer).click();await item('outcome').waitFor();solved++
-     if(c===0&&i===0){await page.reload();await open();await item('outcome').waitFor();assert.ok((await item('detail').innerText()).includes(site.name),'reload restores the actual scene')}
+     if(c===0&&i===0){await page.reload();await open();await item('outcome').waitFor();assert.ok((await item('detail').innerText()).includes(site.name),'reload restores the actual scene');await item('evidence-thumb').click();await page.locator('[data-evidence-desk]:visible').waitFor();await item('close-evidence').click();await item('outcome').waitFor()}
      await back()
    }
    await item('chapter-choice').nth((file.final.answer+1)%3).click(); assert.ok(await item('chapter-choice').count()>0)

@@ -47,7 +47,7 @@ function register():void {
     if(side.marks?.length && !(object.mode==='map'&&this.back)){
      const placard=tag('div','desk-ink');placard.dataset.kind=side.material;for(const mark of side.marks){const line=tag('bdi','',mark);if(/\d/.test(mark)&&!/[\u0600-\u06FF]/.test(mark))line.dir='ltr';placard.append(line)}surface.append(placard)
     }
-    if(envelope){for(const [name,x,y,note] of (this.back?backSpots:frontSpots)){const spot=btn('spot',name,()=>observation(note));spot.className='desk-hotspot';spot.dataset.lensHotspot=name;spot.style.left=x+'%';spot.style.top=y+'%';spot.setAttribute('aria-label','افحص '+name);surface.append(spot)}}
+    if(envelope){for(const [name,x,y,note] of (this.back?backSpots:frontSpots)){const spot=btn('spot','',()=>observation(note));spot.className='desk-hotspot';spot.dataset.lensHotspot=name;spot.style.left=x+'%';spot.style.top=y+'%';spot.setAttribute('aria-label','افحص '+name);surface.append(spot)}}
     if(object.mode==='map'&&this.back){const route=tag('div','desk-route');route.dir='ltr';route.setAttribute('role','group');route.setAttribute('aria-label','رسم توضيحي للرحلة بين طرفي القصاصة');const a=btn('station-07','07',()=>observation('الطرف 07 قبل رأس السهم.'));const b=btn('station-12','12',()=>observation('جنب 12 نقطة الحبر الزرقا.'));a.setAttribute('aria-label','افحص طرف 07');b.setAttribute('aria-label','افحص طرف 12');route.append(a,tag('span','desk-track','→'),b);surface.append(route)}
    };renderFace();
    this.append(header,stage,heading,tools)
