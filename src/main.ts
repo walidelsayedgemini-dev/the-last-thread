@@ -240,6 +240,7 @@ async function boot(): Promise<void> {
         atlasResumeObserver?.disconnect()
         atlasResumeObserver = undefined
         atlasOpen = false
+        if (screen === 'title' && shell.screen === 'title') shell.go('title')
       }
       openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: stopAtlasTracking })
       if (auto !== 'story' && auto !== 'realistic') {

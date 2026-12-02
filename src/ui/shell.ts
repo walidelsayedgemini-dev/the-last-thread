@@ -166,7 +166,7 @@ export class Shell {
     const continueTitle = resume && h('button', {
       class: `title-resume-card ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
       type: 'button', 'data-entry-action': 'resume',
-      onclick: () => this.act.continueTitle?.(resume) ?? this.go('profiles', 'title'),
+      onclick: () => { if (this.act.continueTitle) this.act.continueTitle(resume); else this.go('profiles', 'title') },
       'aria-label': resume.source === 'atlas'
         ? `تابع دفتر الأثر${resume.placeLabel ? ` من ${resume.placeLabel}` : ''}`
         : `كمّل التحقيق${resume.locationLabel ? ` من ${resume.locationLabel}` : ''}`,

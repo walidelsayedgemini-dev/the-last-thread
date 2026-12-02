@@ -112,7 +112,7 @@ export function readTitleResume(): TitleResume | undefined {
   if (!state) return undefined
   const visited = count(state.visited), solved = count(state.solved), closed = count(state.closed)
   const placeId = validText(state.placeId) ? state.placeId : undefined
-  if (meta.source !== 'atlas' && !visited && !solved && !closed && !placeId) return undefined
+  if (!visited && !solved && !closed && !placeId) return undefined
   return {
     source: 'atlas',
     ...(validText(state.chapterId) ? { chapterId: state.chapterId } : validText(meta.chapterId) ? { chapterId: meta.chapterId } : {}),
@@ -151,7 +151,7 @@ export function captureAtlasTitleLabels(): void {
   const chapter = root.querySelector<HTMLElement>('[data-atlas="chapter"][aria-current="page"]')
   const chapterLabel = chapter?.querySelector('.atlas-chapter-copy strong')?.textContent?.trim()
   const scene = root.querySelector<HTMLElement>('.atlas-scene-heading')?.textContent?.trim()
-  const clue = root.querySelector<HTMLElement>('.atlas-clue')?.textContent?.trim()
+  const clue = root.querySelector('[data-atlas="outcome"]') ? root.querySelector<HTMLElement>('.atlas-clue')?.textContent?.replace(/^الأثر\s*[:：]\s*/, '').trim() : undefined
   const chapterId = chapter?.dataset.chapterId
   markAtlasTitleActive({ chapterId, chapterLabel, placeLabel: scene, lastClue: clue })
 }
@@ -166,6 +166,6 @@ export function storyHasStarted(progress: {
   return Boolean(
     snapshot?.evidence?.length || snapshot?.deductions?.length || snapshot?.caseLog?.length ||
     (typeof progress.playMs === 'number' && progress.playMs > 0) || progress.tutorial?.completed ||
-    progress.position?.x !== 30 || progress.position?.z !== 232,
+    (progress.position && (progress.position.x !== 30 || progress.position.z !== 232)),
   )
 }
