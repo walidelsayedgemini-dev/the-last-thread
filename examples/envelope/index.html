@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3eee7">
+    <meta name="description" content="مثال تفاعلي صغير لفحص ظرف من الأمام والخلف.">
+    <title>دليل الخيط — فحص الظرف</title>
+    <link rel="stylesheet" href="../../src/atlas/lens.css">
+    <link rel="stylesheet" href="./envelope-demo.css">
+  </head>
+  <body>
+    <main class="demo-shell">
+      <header class="demo-header">
+        <div class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span> مختبر الخيط <span class="eyebrow-slash">/</span> مثال تفاعلي</div>
+        <div class="header-rule" aria-hidden="true"></div>
+        <p class="case-note">ملفّ 07 · أثر مادي</p>
+      </header>
+
+      <section class="intro" aria-labelledby="page-title">
+        <p class="kicker">افتح الدليل، لا الظرف</p>
+        <h1 id="page-title">رسالة مربوطة<br><em>بخيط أحمر.</em></h1>
+        <p class="intro-copy">كلّ جانب يترك علامة. افحص الصورة كما تفحص دليلاً حقيقياً: قرّب التفاصيل، حرّك المشهد، ثم اقلب الظرف عندما تصبح جاهزاً.</p>
+      </section>
+
+      <section class="evidence-panel" aria-labelledby="evidence-title">
+        <div class="panel-heading">
+          <div>
+            <p class="panel-index">الدليل 01 <span aria-hidden="true">·</span> ظرف</p>
+            <h2 id="evidence-title">ظرف الخيط الأحمر</h2>
+          </div>
+          <p class="panel-status" id="side-status" aria-live="polite">الوجه الأمامي</p>
+        </div>
+
+        <div class="viewer-frame">
+          <div class="viewer-topline">
+            <span class="viewer-label"><span class="live-dot" aria-hidden="true"></span> معاينة ميدانية</span>
+            <span class="viewer-hint">اسحب للتحريك · استخدم عجلة الفأرة للتكبير</span>
+          </div>
+          <div class="lens-viewport" id="envelope-viewport" aria-label="صورة الظرف — استخدم الأسهم للتحريك ومفتاحي زائد وناقص للتكبير" role="application">
+            <div class="envelope-surface" id="envelope-surface">
+              <img id="envelope-image" src="../../src/atlas/objects/envelope-front.webp" alt="الوجه الأمامي لظرف ورقي بني ملفوف بخيط أحمر" width="1470" height="980" draggable="false">
+            </div>
+            <div class="viewer-badge" aria-hidden="true"><span id="zoom-readout">1×</span><span class="badge-divider"></span><span id="side-readout">أمام</span></div>
+          </div>
+          <div class="viewer-bottomline">
+            <span>حافظ على الدليل داخل الإطار</span>
+            <span class="coordinates" aria-hidden="true">A–01 / 1470 × 980</span>
+          </div>
+        </div>
+
+        <div class="controls" aria-label="أدوات فحص الظرف">
+          <div class="control-group control-group--zoom" role="group" aria-label="التكبير">
+            <button class="icon-button" type="button" data-action="zoom-out" aria-label="تصغير" title="تصغير (−)">−</button>
+            <button class="reset-button" type="button" data-action="reset">إعادة الضبط</button>
+            <button class="icon-button" type="button" data-action="zoom-in" aria-label="تكبير" title="تكبير (+)">+</button>
+          </div>
+          <button class="flip-button" type="button" data-action="flip">
+            <span class="flip-icon" aria-hidden="true">↕</span>
+            <span>قلب الدليل</span>
+            <span class="flip-key">F</span>
+          </button>
+        </div>
+
+        <div class="instructions">
+          <p><strong>اختصارات لوحة المفاتيح</strong> <span>+</span> <span>−</span> للتكبير · <span>0</span> لإعادة الضبط · الأسهم للتحريك · <span>F</span> لقلب الدليل</p>
+          <p class="instruction-side">الوجه <strong id="instruction-side">الأمامي</strong></p>
+        </div>
+      </section>
+
+      <footer class="demo-footer">
+        <span>واجهة فحص تجريبية</span>
+        <span class="footer-thread" aria-hidden="true"></span>
+        <span>الخيط الأخير · 2026</span>
+      </footer>
+    </main>
+    <script type="module" src="./envelope-demo.js"></script>
+  </body>
+</html>
