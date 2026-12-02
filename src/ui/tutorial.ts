@@ -56,16 +56,17 @@ type TutorialDeps = { onComplete: (skipped: boolean) => void }
 
 /** A spotlight that never owns pointer events, so the real highlighted control remains clickable. */
 export class Tutorial {
-  readonly el = h('div', { class: 'tutorial-layer', hidden: true, 'aria-live': 'polite' })
+  readonly el = h('div', { class: 'tutorial-layer', hidden: true, 'aria-live': 'polite', 'aria-atomic': 'true' })
   private running = false
   private readonly completed = new Set<TutorialStage>()
   private placeId?: string
   private readonly spotlight = h('div', { class: 'tutorial-spotlight', 'aria-hidden': true })
-  private readonly bubble = h('aside', { class: 'tutorial-bubble', role: 'dialog', 'aria-label': 'شرح التحقيق' })
+  private readonly bubble = h('aside', { class: 'tutorial-bubble', id: 'tutorial-hint', role: 'status', 'aria-label': 'شرح التحقيق' })
   private readonly title = h('h2')
   private readonly body = h('p')
   private readonly counter = h('small')
   private raf = 0
+  private describedTarget?: HTMLElement
 
   constructor(private readonly d: TutorialDeps) {
     const skip = h('button', { class: 'tutorial-skip', type: 'button', onclick: () => this.finish(true) }, 'تخطّي الشرح')
@@ -95,6 +96,7 @@ export class Tutorial {
 
   stop(): void {
     this.running = false
+    this.clearDescription()
     this.el.hidden = true
     cancelAnimationFrame(this.raf)
   }
@@ -112,6 +114,7 @@ export class Tutorial {
     if (!this.running) return
     this.running = false
     this.el.hidden = true
+    this.clearDescription()
     this.d.onComplete(skipped)
   }
 
@@ -122,7 +125,13 @@ export class Tutorial {
     this.title.textContent = current.title
     this.body.textContent = current.body
     this.el.dataset.step = current.id
+    this.el.classList.toggle('tutorial-soft', current.id === 'casefile')
     this.position()
+  }
+
+  private clearDescription(): void {
+    this.describedTarget?.removeAttribute('aria-describedby')
+    this.describedTarget = undefined
   }
 
   private position(): void {
@@ -132,7 +141,10 @@ export class Tutorial {
       if (!this.running) return
       const covered = !!document.querySelector('.casefile:not([hidden]), .dialogue:not([hidden])')
       this.el.classList.toggle('behind', covered)
-      if (covered) return
+      if (covered) {
+        this.clearDescription()
+        return
+      }
       const current = getTutorialStep(this.placeId, this.completed)
       const target = current?.selectors
         .map(selector => [...document.querySelectorAll<HTMLElement>(selector)].find(el => el.offsetParent !== null))
@@ -140,11 +152,15 @@ export class Tutorial {
       const r = target?.getBoundingClientRect()
       if (!r || r.width === 0 || r.height === 0) {
         // Never spotlight the entire stage as a fallback: wait until this lesson's real control exists.
+        this.clearDescription()
         this.spotlight.style.cssText = ''
         this.el.classList.remove('behind')
         this.el.hidden = true
         return
       }
+      this.clearDescription()
+      target!.setAttribute('aria-describedby', this.bubble.id)
+      this.describedTarget = target!
       this.el.hidden = false
       const pad = 8
       this.spotlight.style.left = `${Math.max(4, r.left - pad)}px`

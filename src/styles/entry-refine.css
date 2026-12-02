@@ -1,0 +1,17 @@
+/* Entry refinement: additive styles for the shell-owned entry surfaces. */
+.page.title .title-menu-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.page.title .title-menu-heading::after { content:'اختيار سريع أو تخصيص كامل'; color:#a99783; font-size:.7rem; font-weight:400; letter-spacing:0; }
+.page.title .title-action[data-entry-action='quick-yassin'] { border-inline-start-color:#c99a4b; }
+.page.title .title-action[data-entry-action='custom-create'] { border-inline-start-color:#6a8791; }
+@media (max-width:760px) { .page.title .title-menu-heading { align-items:flex-start; flex-direction:column; gap:3px; } }
+/* Step two is a coach mark, not a modal: no viewport dimming or pointer ownership. */
+.tutorial-layer.tutorial-soft .tutorial-spotlight { border-color:#e1b866; box-shadow:0 0 0 3px #e1b86630,0 0 16px #e1b86655; opacity:.95; }
+.tutorial-layer.tutorial-soft .tutorial-bubble { border-color:#e1b866; border-inline-start-color:#c99a4b; box-shadow:0 8px 24px #0007; background:linear-gradient(145deg,#201714f4,#0c1116f1); }
+.tutorial-layer.tutorial-soft .tutorial-bubble::before { content:'إشارة فقط'; display:inline-block; margin-inline-end:7px; color:#e1b866; font-size:.68rem; letter-spacing:.06em; }
+.tutorial-layer.tutorial-soft,.tutorial-layer.tutorial-soft .tutorial-spotlight,.tutorial-layer.tutorial-soft .tutorial-bubble { pointer-events:none; }
+.tutorial-layer.tutorial-soft .tutorial-skip { pointer-events:auto; }
+@media (prefers-reduced-motion:reduce) { .tutorial-layer.tutorial-soft .tutorial-spotlight { transition:none; } }
+/* The evidence moment belongs to the player: visually mark the notebook button only.
+   Keep its explanation attached for assistive tech, and preserve step-one's full tutorial. */
+.tutorial-layer.tutorial-soft .tutorial-bubble { width:1px; height:1px; min-width:0; min-height:0; padding:0; margin:-1px; border:0; overflow:hidden!important; clip-path:inset(50%); }
+.tutorial-layer.tutorial-soft .tutorial-skip { display:none; }

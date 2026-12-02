@@ -15,6 +15,7 @@ import type { Settings, SettingsStore } from '../engine/save'
 import { ACHIEVEMENTS, getAchievement } from '../game/achievements'
 import type { Session } from '../game/session'
 import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
+import '../styles/entry-refine.css'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
 import { h, setChildren, svg } from './dom'
 import { createSettingsPage } from './settingsPage'
@@ -31,6 +32,8 @@ export type ShellActions = {
   resume(): void
   quit(): void
   casefile(): void
+  /** Open the persistent trace notebook/atlas when the host wires it. */
+  atlas?: () => void
   settings(patch: Partial<Settings>): void
   /** Finish the intro and enter the world. */
   startWorld(): void
@@ -54,6 +57,7 @@ export class Shell {
   private typer?: { el: HTMLElement; full: string; at: number; done: () => void }
   private revealIntro?: () => void
   private introTimer?: number
+  private createBack: ScreenId = 'title'
 
   constructor(
     private readonly s: { settings: SettingsStore; profiles: ProfileService; audio: Audio },
@@ -133,8 +137,9 @@ export class Shell {
 
   private title(): HTMLElement {
     const has = this.s.profiles.list().length > 0
-    const action = (label: string, hint: string, number: string, primary: boolean, onclick: () => void) =>
-      h('button', { class: `title-action${primary ? ' is-primary' : ''}`, onclick },
+    const canCreate = this.s.profiles.canCreate
+    const action = (label: string, hint: string, number: string, primary: boolean, onclick: () => void, id?: string) =>
+      h('button', { class: `title-action${primary ? ' is-primary' : ''}`, onclick, ...(id ? { 'data-entry-action': id } : {}) },
         h('span', { class: 'title-action-number', 'aria-hidden': true }, number),
         h('span', { class: 'title-action-copy' }, h('b', null, label), h('small', null, hint)),
         h('span', { class: 'title-action-arrow', 'aria-hidden': true }, '←'))
@@ -171,10 +176,12 @@ export class Shell {
           h('p', { class: 'title-menu-heading' }, 'ابدأ التحقيق'),
           h('div', { class: 'menu' },
             has && action('كمّل التحقيق', 'افتح ملف الحفظ وشوف آخر دليل', '٠١', true, () => this.go('profiles', 'title')),
-            action('تحقيق جديد', 'ابدأ قضية من أول الخيط', has ? '٠٢' : '٠١', !has, () => this.startCreate()),
-            action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◈', false, () => this.act.memoryCampaign()),
-            action('الإنجازات', 'شوف الخيوط اللي فتحتها', has ? '٠٣' : '٠٢', false, () => this.go('achievements', 'title')),
-            action('الإعدادات', 'الصوت وحجم الخط والتباين', has ? '٠٤' : '٠٣', false, () => this.go('settings', 'title'))))),
+            action('ابدأ مع ياسين', canCreate ? 'ابدأ فورًا في وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', has ? '٠٢' : '٠١', !has, () => this.startYassinStory(), 'quick-yassin'),
+            action('تحقيق جديد', 'خصّص شخصيتك واختار طريقة اللعب', has ? '٠٣' : '٠٢', false, () => this.startCreate(), 'custom-create'),
+            this.act.atlas && action('دفتر الأثر', 'موسم جديد · عشر قضايا ميدانية', '◈', false, () => this.act.atlas?.(), 'atlas'),
+            action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign()),
+            action('الإنجازات', 'شوف الخيوط اللي فتحتها', has ? '٠٤' : '٠٣', false, () => this.go('achievements', 'title')),
+            action('الإعدادات', 'الصوت وحجم الخط والتباين', has ? '٠٥' : '٠٤', false, () => this.go('settings', 'title'))))),
       h('footer', null,
         h('span', null, 'لعبة تحقيق بأجواء نوار'),
         h('span', { class: 'title-footer-divider', 'aria-hidden': true }, '•'),
@@ -186,7 +193,17 @@ export class Shell {
       this.go('profiles', 'title')
       return
     }
+    this.createBack = 'title'
     this.go('create', 'title')
+  }
+
+  /** Start the canonical Yassin/story route without opening the customization flow. */
+  private startYassinStory(): void {
+    if (!this.s.profiles.canCreate) {
+      this.go('profiles', 'title')
+      return
+    }
+    this.act.create({ kind: 'yassin', gender: 'male', accent: ACCENTS[0], home: HOMES[0], name: 'ياسين' }, 'story')
   }
 
   private profiles(): HTMLElement {
@@ -200,7 +217,7 @@ export class Shell {
           h('button', { class: 'btn primary', onclick: () => this.act.play(p.id) }, 'تابع'),
           h('button', { class: 'btn ghost', onclick: () => this.exportProfile(p.id), title: 'تصدير نسخة احتياطية' }, '⬇'),
           h('button', { class: 'btn ghost danger', onclick: () => { if (confirm(`مسح ملف ${p.name}؟`)) { this.s.profiles.delete(p.id); this.go('profiles', this.back) } } }, '🗑'))))),
-      list.length < MAX_PROFILES && h('button', { class: 'btn', onclick: () => this.go('create', 'profiles') }, '+ تحقيق جديد'),
+      list.length < MAX_PROFILES && h('button', { class: 'btn', onclick: () => { this.createBack = 'profiles'; this.go('create', 'profiles') } }, '+ تحقيق جديد'),
       h('label', { class: 'btn ghost import' }, 'استيراد نسخة', h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: (e: Event) => void this.importFile(e) })),
       h('button', { class: 'btn ghost back', onclick: () => this.go('title') }, 'رجوع'))
   }
@@ -255,7 +272,7 @@ export class Shell {
         h('label', null, 'سكنك',
           h('select', { onchange: (e: Event) => { a.home = (e.target as HTMLSelectElement).value } }, HOMES.map(x => h('option', { value: x, selected: a.home === x }, x))))),
             h('div', { class: 'row end' },
-        h('button', { class: 'btn ghost', onclick: () => this.go(this.s.profiles.list().length ? 'profiles' : 'title') }, 'رجوع'),
+        h('button', { class: 'btn ghost', onclick: () => this.go(this.createBack) }, 'رجوع'),
         h('button', { class: 'btn primary', onclick: () => { if (custom && !(a.name ?? '').trim()) { name.focus(); return } this.go('mode', 'create') } }, 'التالي')))
   }
 
@@ -270,7 +287,7 @@ export class Shell {
         h('button', { class: 'card', onclick: () => pick('realistic') },
           h('b', null, 'الوضع الواقعي'), h('small', null, 'توقيت القاهرة بيفتح أدلة إضافية'),
           h('p', null, 'الأدلة الأساسية متاحة دايمًا. مواعيد الماتشات في تقويم ملف القضية.'))),
-      h('button', { class: 'btn ghost back', onclick: () => this.go('create', 'profiles') }, 'رجوع'))
+      h('button', { class: 'btn ghost back', onclick: () => this.go('create', this.createBack) }, 'رجوع'))
   }
 
   /** Let players read at their own pace before entering the investigation. */
@@ -389,6 +406,7 @@ export class Shell {
         h('summary', null, `فاتك ${arabicDigits(missedCount)} دليل`),
         h('p', { class: 'note' }, 'عدد بس من غير أسماء أو تفاصيل لأدلة ماوصلتش لها؛ بعض الأدلة الإضافية بتظهر في الوضع الواقعي بمواعيد معينة.')),
       h('div', { class: 'row end' },
+        this.act.atlas && file.id === 'case03' && h('button', { class: 'btn', onclick: () => this.act.atlas?.() }, 'دفتر الأثر'),
         h('button', { class: 'btn', onclick: () => this.act.memoryCampaign() }, 'افتح أرشيف ياسين'),
         h('button', { class: 'btn ghost', onclick: () => this.act.resume() }, 'ارجع للتحقيق'),
         h('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
@@ -401,6 +419,7 @@ export class Shell {
       h('h2', null, 'التحقيق متوقف'),
       h('div', { class: 'menu' },
         h('button', { class: 'btn primary', onclick: () => this.act.resume() }, 'كمّل'),
+        this.act.atlas && h('button', { class: 'btn', onclick: () => this.act.atlas?.() }, 'دفتر الأثر'),
         h('button', { class: 'btn', onclick: () => this.act.memoryCampaign() }, 'أرشيف ياسين'),
         h('button', { class: 'btn', onclick: () => this.act.casefile() }, 'ملف القضية'),
         h('button', { class: 'btn', onclick: () => this.act.help() }, 'إزاي ألعب؟'),
