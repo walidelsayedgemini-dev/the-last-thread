@@ -38,7 +38,7 @@ import { CrashReporter } from './services/crash'
 import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
 import { CaseFileView } from './ui/casefile'
 import { LockerView } from './ui/clueDetails'
-import { MemoryView } from './ui/memoryView'
+import type { MemoryView } from './ui/memoryView'
 import { DialogueView } from './ui/dialogueView'
 import { HelpView } from './ui/helpView'
 import { Hud } from './ui/hud'
@@ -229,12 +229,14 @@ async function boot(): Promise<void> {
     create: (avatar, mode) => void beginProfile(profiles.create(avatar, mode), 'force'),
     resume: () => resume(),
     quit: () => quit(),
-    memoryCampaign: () => {
-      if (!memoryView) {
-        memoryView = new MemoryView(storage)
-        ui.append(memoryView.el)
-      }
-      memoryView.show()
+    memoryCampaign: async () => {
+      const screen = shell.screen
+      try {
+        const { MemoryView: Archive } = await import('./ui/memoryView')
+        if (screen !== shell.screen) return
+        if (!memoryView) { memoryView = new Archive(storage); ui.append(memoryView.el) }
+        memoryView.show()
+      } catch { hud.toast('الأرشيف ما تحمّلش. جرّب تفتحه تاني بعد ما الاتصال يرجع.', 'warn') }
     },
     casefile: () => { shell.go('none'); openCaseFile() },
     settings: patch => {

@@ -47,7 +47,8 @@ export class RealMap {
   private failed = 0
   private current: PlaceId = 'zeinab_home'
   private goal?: PlaceId
-  private scope: 'district' | 'all' = 'all'
+  private scope: 'focus' | 'district' | 'all' = 'focus'
+  private focusKey = ''
   private reportedBad = false
   private readonly styleBtn: HTMLButtonElement
   private readonly fitBtn: HTMLButtonElement
@@ -59,7 +60,7 @@ export class RealMap {
     this.canvas = h('div', { class: 'rm-canvas', role: 'application', 'aria-label': 'خريطة حقيقية للإسكندرية وأبيس' })
     this.styleBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleStyle() }, 'قمر صناعي')
     this.fitBtn = h('button', { class: 'rm-chip rm-fit', type: 'button', title: 'إعادة ضبط مركز وزوم الخريطة', onclick: () => this.scheduleFit() }, 'رجّعني لمكاني')
-    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'ركّز على المنطقة')
+    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'اعرض المنطقة')
     this.el = h('div', { class: 'rm' },
       this.canvas,
       h('div', { class: 'rm-bar' }, this.styleBtn, this.fitBtn, this.scopeBtn,
@@ -121,15 +122,24 @@ export class RealMap {
   }
 
   private markerLabel(p: Place): string {
-    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
+    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.transferStopId() ? 'محطة السفر' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
     return tags.length ? `${tags.join('، ')}: ${p.name}` : p.name
+  }
+
+  private transferStopId(): PlaceId {
+    return PLACES[this.current].district === 'city' ? 'raml_stop' : 'abis_stop'
+  }
+
+  private goalIsRemote(): boolean {
+    return !!this.goal && PLACES[this.goal].district !== PLACES[this.current].district
   }
 
   private icon(p: Place, current: boolean): L.DivIcon {
     const remote = p.district !== PLACES[this.current].district
+    const transfer = p.id === this.transferStopId() && this.goalIsRemote()
     return L.divIcon({
       className: 'rm-icon-wrap',
-      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
+      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${transfer ? ' transfer' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
       iconSize: [34, 34], iconAnchor: [17, 17],
     })
   }
@@ -164,8 +174,8 @@ export class RealMap {
   }
 
   private toggleScope(): void {
-    this.scope = this.scope === 'all' ? 'district' : 'all'
-    this.scopeBtn.textContent = this.scope === 'all' ? 'ركّز على المنطقة' : 'اعرض الكل'
+    this.scope = this.scope === 'focus' ? 'district' : this.scope === 'district' ? 'all' : 'focus'
+    this.scopeBtn.textContent = this.scope === 'focus' ? 'اعرض المنطقة' : this.scope === 'district' ? 'اعرض الكل' : 'ركّز على الهدف'
     this.scheduleFit()
   }
 
@@ -176,16 +186,21 @@ export class RealMap {
     const size = map.getSize()
     if (size.x <= 0 || size.y <= 0) return false
     const here = PLACES[this.current]
-    const pts = PLACE_LIST.filter(p => this.scope === 'all' || p.district === here.district).map(p => [p.mapPos.lat, p.mapPos.lng] as [number, number])
-    // Only markers in the current scope live on the map; the other district would sit far off-screen.
+    const stop = PLACES[this.transferStopId()]
+    const localGoal = this.goal && this.goal !== this.current && !this.goalIsRemote() ? PLACES[this.goal] : undefined
+    const focusPlaces = [here, ...(localGoal ? [localGoal] : this.goalIsRemote() ? [stop] : [])]
+    const pts = (this.scope === 'all'
+      ? PLACE_LIST
+      : this.scope === 'district' ? PLACE_LIST.filter(p => p.district === here.district) : focusPlaces)
+      .map(p => [p.mapPos.lat, p.mapPos.lng] as [number, number])
+    // Keep every marker on the Leaflet layer so remote places remain available by pan/zoom.
     for (const p of PLACE_LIST) {
       const m = this.markers.get(p.id)
       if (!m) continue
-      const inScope = this.scope === 'all' || p.district === here.district
-      if (inScope && !map.hasLayer(m)) m.addTo(map)
-      else if (!inScope && map.hasLayer(m)) m.remove()
+      if (!map.hasLayer(m)) m.addTo(map)
     }
-    map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: this.scope === 'all' ? 12 : 16, animate: false })
+    if (pts.length === 1) map.setView(pts[0], this.scope === 'focus' ? 16 : 15, { animate: false })
+    else map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: this.scope === 'all' ? 12 : this.scope === 'focus' ? 17 : 16, animate: false })
     this.declutter()
     return true
   }
@@ -250,12 +265,22 @@ export class RealMap {
       const element = marker.getElement()
       element?.setAttribute('aria-label', label)
       element?.setAttribute('title', label)
-      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.short}`)
+      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.id === this.transferStopId() && this.goalIsRemote() ? '⇢ محطة السفر · ' : ''}${p.short}`)
     }
     const goalNote = this.el.querySelector<HTMLElement>('.rm-goal')
-    if (goalNote) goalNote.textContent = goal ? `الهدف الحالي: ${PLACES[goal].name}. العلامة المميّزة ★ تشير إليه.` : 'الهدف الحالي: لا توجد وجهة محددة.'
+    if (goalNote) goalNote.textContent = goal
+      ? this.goalIsRemote()
+        ? `الهدف خارج المنطقة: ${PLACES[goal].name}. ابدأ من محطة السفر ${PLACES[this.transferStopId()].name}؛ كل الأماكن الأخرى متاحة بالتحريك والتكبير.`
+        : `الهدف الحالي: ${PLACES[goal].name}. العلامة المميّزة ★ تشير إليه.`
+      : 'الهدف الحالي: لا توجد وجهة محددة.'
     const link = this.el.querySelector<HTMLAnchorElement>('.rm-gmaps')
     if (link) link.href = googleMapsUrl(PLACES[current])
+    const nextFocusKey = `${current}:${goal ?? ''}`
+    if (nextFocusKey !== this.focusKey) {
+      this.focusKey = nextFocusKey
+      this.scope = 'focus'
+      this.scopeBtn.textContent = 'اعرض المنطقة'
+    }
     this.scheduleFit()
     return this.el
   }

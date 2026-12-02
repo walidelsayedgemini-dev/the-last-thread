@@ -17,7 +17,8 @@ import { LIFE_CHOICES, MAHMOUD_LIFE, PATHS, REAL_ALEX, YASSIN_LIFE, dominantPath
 import type { LetterView } from './letterView'
 import { onSwipe, type LensView } from './extras'
 import type { StoryDirector } from './storyView'
-import { CHARACTER_ART, EVIDENCE_ART } from './visualAssets'
+import { CHARACTER_ART } from './visualAssets'
+import '../styles/thread-map-refine.css'
 
 type Tab = 'letters' | 'evidence' | 'people' | 'objectives' | 'board' | 'journal' | 'organizer' | 'life' | 'map' | 'calendar'
 type LifeView = 'paths' | 'yassin' | 'mahmoud' | 'alex'
@@ -37,6 +38,11 @@ const CARD_W = 150
 const CARD_H = 164
 type EvidencePair = { a: EvidenceId; b: EvidenceId; deduction?: Deduction; outcome: 'new' | 'additional' | 'known' | 'no-link' | 'unavailable' }
 const TAP_BOARD = '(max-width: 720px), (pointer: coarse)'
+
+const evidenceVisual = (id: EvidenceId, title: string): { src: string; alt: string } | undefined => {
+  const src = evidenceUrl(id)
+  return src ? { src, alt: title } : undefined
+}
 
 export type CaseFileDeps = {
   audio: Audio
@@ -304,9 +310,7 @@ export class CaseFileView {
     const at = s.state.evidence.get(e.id)
     const reviewed = s.state.reviewedEvidence.has(e.id)
     const expanded = this.expandedEvidence === e.id
-    const artSrc = EVIDENCE_ART[e.id]?.src ?? evidenceUrl(e.id)
-    const artAlt = EVIDENCE_ART[e.id]?.alt ?? e.title
-    const art = artSrc ? { src: artSrc, alt: artAlt } : undefined
+    const art = evidenceVisual(e.id, e.title)
     return h('article', { class: `ev kind-${e.kind}${reviewed ? ' reviewed' : ' unreviewed'}${expanded ? ' expanded' : ''}` },
       h('button', {
         class: 'ev-trigger',
@@ -479,7 +483,7 @@ export class CaseFileView {
 
     const cards = found.map(e => {
       const p = this.pos.get(e.id)!
-      const art = EVIDENCE_ART[e.id]?.src ?? evidenceUrl(e.id)
+      const art = evidenceUrl(e.id)
       const count = threadCount.get(e.id) ?? 0
       const relatedTitles = [...(linkedEvidence.get(e.id) ?? [])].map(id => s.engine.evidenceInfo(id).title)
       const freshPulse = this.fresh && (this.fresh.a === e.id || this.fresh.b === e.id)
@@ -499,7 +503,7 @@ export class CaseFileView {
     })
 
     const sel = selId ? s.engine.evidenceInfo(selId) : undefined
-    const selectedArt = sel && (EVIDENCE_ART[sel.id]?.src ?? evidenceUrl(sel.id))
+    const selectedArt = sel && evidenceVisual(sel.id, sel.title)
     const wrap = found.length
       ? h('div', { class: `board-wrap${found.length === 1 ? ' board-wrap-single' : ''}` },
         h('div', { class: 'board', style: { width: `${W}px`, height: `${H}px` } }, lines, cards, labelLayer),
@@ -542,7 +546,7 @@ export class CaseFileView {
       sel && h('details', { class: 'sel-detail' },
           h('summary', null, `تفاصيل ${sel.title}`),
           selectedArt && h('figure', { class: 'sel-artwork' },
-            h('img', { src: selectedArt, alt: EVIDENCE_ART[sel.id]?.alt ?? sel.title, loading: 'lazy', decoding: 'async' }),
+            h('img', { src: selectedArt.src, alt: selectedArt.alt, loading: 'lazy', decoding: 'async' }),
             h('figcaption', null, ART_NOTE)),
           h('p', null, sel.detail)),
       wrap,
@@ -559,27 +563,43 @@ export class CaseFileView {
     const reason = deduction?.pairReasons?.[matchIndex]
     const label = { new: 'اتربط خيط جديد', additional: 'اتسجل ربط إضافي', known: 'الخيط ده مربوط قبل كده', 'no-link': 'مفيش رابط واضح بين الدليلين', unavailable: 'الربط مش متاح دلوقتي' }[outcome]
     const details = h('details', { class: 'board-compare', open: this.comparisonOpen },
-      h('summary', null, 'راجع تفاصيل الدليلين'),
-      this.clueComparison(s, clues))
+      h('summary', null, 'راجع التفاصيل المكتوبة للدليلين'),
+      this.clueDetails(s, clues))
     details.addEventListener('toggle', () => { if (details.isConnected) this.comparisonOpen = details.open })
     return h('section', { class: `board-link-result ${deduction ? 'success' : 'fail'}`, tabindex: -1, 'data-outcome': outcome, 'aria-label': 'نتيجة ربط الدليلين' },
       h('b', { class: 'board-result-label', role: 'status' }, label),
       h('small', null, clues.map(clue => clue.title).join(' + ')),
+      this.clueComparison(s, clues),
       !deduction && h('p', null, 'المحاولة مش دليل جديد. راجع التفاصيل أو اختار دليل تاني؛ الحل مش هيتكشف تلقائيًا.'),
       deduction && h('div', { class: 'board-link-explanation' },
         h('b', null, deduction.title),
-        reason && h('span', null, h('strong', null, 'وجه الربط '), reason),
+        reason && h('div', { class: 'board-link-face' }, h('strong', null, 'وجه الربط'), h('span', null, reason)),
         h('span', null, deduction.conclusion)),
       details)
   }
 
   private clueComparison(s: Session, clues: Evidence[]): HTMLElement {
-    return h('div', { class: 'board-compare-grid clue-comparison' }, clues.map(clue => {
-      const art = EVIDENCE_ART[clue.id]
-      return h('article', null, h('b', null, clue.title), clueDetail(clue.id),
-        art && h('button', { class: 'tray-btn', onclick: (event: MouseEvent) => this.d.lens.show(art, clue.title, clue.summary, s.fill(clue.detail), event.currentTarget as HTMLElement) }, 'كبّر الصورة'),
-        h('p', null, s.fill(clue.detail)))
-    }))
+    return h('div', { class: 'clue-comparison-visual', 'aria-label': 'مقارنة مرئية بين الدليلين' },
+      this.clueVisual(s, clues[0], '١'),
+      h('div', { class: 'clue-comparison-connector', 'aria-label': 'الدليل الأول مرتبط بالمقارنة مع الدليل الثاني' },
+        h('span', { 'aria-hidden': true }, '١ ↔ ٢'), h('b', null, 'مقارنة')),
+      this.clueVisual(s, clues[1], '٢'))
+  }
+
+  private clueVisual(s: Session, clue: Evidence, index: string): HTMLElement {
+    const art = evidenceVisual(clue.id, clue.title)
+    return h('article', { class: 'clue-visual-card' },
+      h('span', { class: 'clue-visual-index', 'aria-hidden': true }, index),
+      h('b', null, clue.title),
+      art
+        ? h('figure', null, h('img', { src: art.src, alt: `صورة ${clue.title}`, loading: 'lazy', decoding: 'async' }))
+        : h('div', { class: 'clue-visual-placeholder', role: 'img', 'aria-label': `لا توجد صورة لـ ${clue.title}` }, 'لا توجد صورة'),
+      art && h('button', { class: 'tray-btn', onclick: (event: MouseEvent) => this.d.lens.show(art, clue.title, clue.summary, s.fill(clue.detail), event.currentTarget as HTMLElement) }, 'كبّر الصورة'))
+  }
+
+  private clueDetails(s: Session, clues: Evidence[]): HTMLElement {
+    return h('div', { class: 'board-compare-grid clue-comparison' }, clues.map(clue =>
+      h('article', null, h('b', null, clue.title), clueDetail(clue.id), h('p', null, s.fill(clue.detail)))))
   }
 
   private reviewAccusation(): HTMLElement | undefined {
