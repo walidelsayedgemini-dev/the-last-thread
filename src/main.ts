@@ -29,7 +29,7 @@ import { Session } from './game/session'
 import { buildReturnSummary } from './game/returnSummary'
 import { captureAtlasTitleLabels, markAtlasTitleActive, readTitleResume, saveStoryTitleResume, storyHasStarted, type TitleResume } from './game/menuResume'
 import { haptic, onBackButton } from './services/native'
-import { EventsDb, JsonUrlProvider, type EventsDocument } from './services/eventsDb'
+import { EventsDb, JsonUrlProvider } from './services/eventsDb'
 import { voicePath } from './data/voice'
 import { HintService, RemoteChatProvider } from './services/hints'
 import { ProfileService, type Profile } from './services/profiles'
@@ -51,18 +51,7 @@ import { InvestigationView } from './ui/investigation'
 import { Shell } from './ui/shell'
 import { StoryDirector } from './ui/storyView'
 import { isSuccessfulHintResult, Tutorial } from './ui/tutorial'
-
-const SEED_FALLBACK: EventsDocument = { schemaVersion: 1, version: 0, events: [] }
-
-async function loadSeed(): Promise<EventsDocument> {
-  try {
-    const res = await fetch(new URL('data/events.json', document.baseURI))
-    if (res.ok) return (await res.json()) as EventsDocument
-  } catch {
-    // Offline first run: the cached copy (if any) still loads in EventsDb.init.
-  }
-  return SEED_FALLBACK
-}
+import { loadSeed, prepareRuntime, saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
 
 function nearestPlace(zone: 'abis' | 'city', x: number, z: number): PlaceId {
   const candidates = PLACE_LIST.filter(place => place.district === zone)
@@ -99,6 +88,7 @@ async function boot(): Promise<void> {
   let saveTimer = 0
   let recapShown = false
   let endingTimer = 0
+  let runtimeReady: Promise<void> = Promise.resolve()
 
   const offlineCaseId = () => session?.caseId ?? profiles.active?.progress.caseId
   const reportOfflinePack = (detail: Record<string, unknown>) => {
@@ -240,7 +230,10 @@ async function boot(): Promise<void> {
         atlasResumeObserver?.disconnect()
         atlasResumeObserver = undefined
         atlasOpen = false
-        if (screen === 'title' && shell.screen === 'title') shell.go('title')
+        if (screen === 'title' && shell.screen === 'title') {
+          shell.go('title')
+          if (!saveDataEnabled()) audio.playMusic(MUSIC.title, { loop: true })
+        }
       }
       openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: stopAtlasTracking })
       if (auto !== 'story' && auto !== 'realistic') {
@@ -327,16 +320,25 @@ async function boot(): Promise<void> {
   // ---- Boot ----------------------------------------------------------------------------------------------------
   splash?.remove()
   shell.setBootProgress(0.12)
-  // The title theme starts on the first gesture (browsers block autoplay before that).
-  const startTitleMusic = () => { audio.unlock(); if (!active) audio.playMusic(MUSIC.title, { loop: true }) }
-  window.addEventListener('pointerdown', startTitleMusic, { once: true })
-  window.addEventListener('keydown', startTitleMusic, { once: true })
-  const seedPromise = loadSeed()
-  await document.fonts.ready
-  shell.setBootProgress(0.58)
-  events.init(await seedPromise)
-  void events.refresh()
-  shell.setBootProgress(1)
+  // The title can draw while fonts, the bundled event seed, and remote refresh remain nonblocking.
+  // Profile entry still awaits runtimeReady below, so realistic gates never observe an empty DB.
+  const seedPromise = loadSeed(document.baseURI)
+  const fontsReady = document.fonts?.ready ?? Promise.resolve()
+  runtimeReady = prepareRuntime(seedPromise, fontsReady, seed => {
+    events.init(seed)
+    void events.refresh()
+    shell.setBootProgress(1)
+  })
+  const startTitleMusic = (event: Event) => {
+    audio.unlock()
+    if (atlasOpen || shell.screen !== 'title' || active || saveDataEnabled() || !shouldStartTitleMusicForGesture(event.target)) return
+    audio.playMusic(MUSIC.title, { loop: true })
+    window.removeEventListener('pointerdown', startTitleMusic)
+    window.removeEventListener('keydown', startTitleMusic)
+  }
+  window.addEventListener('pointerdown', startTitleMusic)
+  window.addEventListener('keydown', startTitleMusic)
+  if (auto !== 'story' && auto !== 'realistic') shell.go('title')
 
   // ---- Flow ----------------------------------------------------------------------------------------------------
   const deps = () => ({ events, profiles, hints, now, onSave: (status: 'saved' | 'error') => {
@@ -383,9 +385,10 @@ async function boot(): Promise<void> {
     }
   }
 
-  hydrateTitleResume()
-
   async function beginProfile(profile: Profile | undefined, intro: 'auto' | 'force' | 'skip' = 'auto'): Promise<void> {
+    // Keep the original gesture activation even when seed/font work is still settling.
+    if (profile) audio.unlock()
+    await runtimeReady
     if (!profile) return
     audio.unlock()
     shell.go('none')
@@ -868,11 +871,15 @@ async function boot(): Promise<void> {
     }
   }
 
-  window.setTimeout(() => {
+  void runtimeReady.then(() => {
+    hydrateTitleResume()
     if (auto === 'story' || auto === 'realistic') {
       void beginProfile(profiles.create({ kind: 'yassin' }, auto), 'skip')
-    } else shell.go('title')
-  }, 250)
+    } else if (shell.screen === 'title') {
+      // Repaint once after legacy resume hydration; ordinary sidecars need no extra work.
+      shell.go('title')
+    }
+  })
 }
 
 boot().catch(err => {
