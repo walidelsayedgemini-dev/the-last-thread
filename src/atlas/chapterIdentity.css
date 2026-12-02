@@ -1,0 +1,19 @@
+/* Printed inventory marks; no font icons, image downloads, or animated texture. */
+.folio-stamp { box-sizing:border-box; display:inline-flex; align-items:center; flex:none; gap:.27em; width:max-content; line-height:1; padding:.18em .36em; border:1px solid currentColor; border-radius:2px; color:#dfcba4; background:#122227; font-size:.75rem; vertical-align:middle; }
+.folio-stamp svg { display:block; width:1.28em; height:1.28em; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.folio-stamp bdi { font-family:'Cairo',sans-serif; font-weight:700; font-variant-numeric:tabular-nums; }
+.atlas-chapter-thumb { position:relative; }
+.atlas-chapter-thumb .stamp-rail { position:absolute; bottom:0; inset-inline-start:0; padding:2px 3px; border-color:#cdb27a90; font-size:.63rem; }
+.atlas-chapter-banner { position:relative; }
+.atlas-chapter-banner .stamp-cover { position:absolute; inset:10px 10px auto auto; color:#f1d59a; background:#0c1b20ed; box-shadow:0 1px 5px #0005; padding:5px 7px; }
+.atlas-site-card .folio-card-header { display:flex; align-items:center; justify-content:space-between; gap:4px; width:100%; margin:0 0 auto; padding:0 0 9px; }
+.atlas-site-card .folio-card-header .atlas-kind { position:static; max-width:none; white-space:nowrap; }
+.atlas-site-card .stamp-card { font-size:.63rem; color:#d8c9a9; background:transparent; border-color:#d8c9a966; }
+.atlas-site-card .atlas-site-copy small { margin:0; color:#c7d1cc; }
+.atlas-site-card .folio-status { display:flex; align-items:center; gap:.42em; width:100%; margin-top:.45rem; padding-top:.35rem; border-top:1px solid #d9dfd21f; color:#c3d0cc; font-size:.73rem; line-height:1.45; }
+.folio-status .state-symbol { font-family:system-ui,sans-serif; font-weight:700; line-height:1; }
+.atlas-site-card[data-visit-state='solved'] .folio-status { color:#a0ddbe; }
+.atlas-site-card[data-visit-state='visited'] .folio-status { color:#f0d29a; }
+.atlas-workbench .atlas-step .stamp-evidence { margin-inline-end:.5rem; font-size:.65rem; }
+@media(max-width:420px) { .atlas-site-card .folio-status { font-size:.7rem; } .atlas-chapter-banner .stamp-cover { inset:6px 6px auto auto; } }
+@media(forced-colors:active) { .folio-stamp,.atlas-site-card .folio-status { color:CanvasText; border-color:CanvasText; } }

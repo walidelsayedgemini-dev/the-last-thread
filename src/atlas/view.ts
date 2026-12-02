@@ -1,4 +1,6 @@
 import './atlas.css'
+import './chapterIdentity.css'
+import { chapterStamp, visitState, chapterMark } from './chapterIdentity'
 import { chapters, type AtlasChapter, type AtlasLocation } from './content'
 import { createDesk, evidenceThumb } from './evidenceDesk'
 import { makeExhibit } from './exhibits'
@@ -131,7 +133,7 @@ class AtlasOverlay {
     this.selectedChapterId = state.chapterId || this.selectedChapterId
     // A deliberate back-to-list clears placeId; a reload or exit from a scene resumes that scene.
     this.selectedPlaceId = state.placeId
-    this.inspected = this.selectedPlaceId !== null && this.locationVisited(this.selectedChapterId, this.selectedPlaceId)
+    this.inspected = this.selectedPlaceId !== null && this.run.hasInspected(this.selectedPlaceId)
     this.evidenceDiscussed = this.inspected
   }
 
@@ -358,7 +360,7 @@ class AtlasOverlay {
       chapterButton.dataset.chapterId = chapter.id
       chapterButton.disabled = !unlocked
       chapterButton.setAttribute('aria-current', chapter.id === this.selectedChapterId ? 'page' : 'false')
-		chapterButton.setAttribute('aria-label', `${chapter.title}، ${unlocked ? `${digits(solved)} آثار` : 'مغلق'}`)
+		chapterButton.setAttribute('aria-label', `الفصل ${chapterMark(chapter.id)[0]}، ${chapter.title}، ${!unlocked ? 'لسه مقفول' : closed ? 'مكتمل' : `${digits(solved)} آثار مثبتة`}`)
 		const thumb = make('span', 'atlas-chapter-thumb')
 		const src = chapterThumb(chapter.id)
 		if (src) {
@@ -372,9 +374,10 @@ class AtlasOverlay {
 			image.setAttribute('aria-hidden', 'true')
 			thumb.append(image)
 		}
+      thumb.append(chapterStamp(chapter.id, 'rail'))
       const copy = make('span', 'atlas-chapter-copy')
       copy.append(make('strong', undefined, chapter.title), make('small', undefined, chapter.district))
-      const meta = make('span', 'atlas-chapter-meta', closed ? 'مغلق ✓' : `${digits(solved)} / ${digits(chapter.locations.length)}`)
+      const meta = make('span', 'atlas-chapter-meta', !unlocked ? 'مقفول' : closed ? 'مكتمل ✓' : `${digits(solved)} / ${digits(chapter.locations.length)}`)
       chapterButton.append(thumb, copy, meta)
       chapterButton.addEventListener('click', () => this.selectChapter(chapter.id))
       item.append(chapterButton)
@@ -426,7 +429,9 @@ class AtlasOverlay {
     const clear = chapter.locations.filter(location => this.locationSolved(chapter.id, location.id)).length
     const progress = make('div', 'atlas-progress-ring', `${digits(clear)} / ${digits(chapter.locations.length)}`)
     intro.append(chapterTitle, progress)
-    this.siteList.append(intro, this.chapterBanner(chapter))
+    const cover = this.chapterBanner(chapter)
+    cover.append(chapterStamp(chapter.id, 'cover'))
+    this.siteList.append(intro, cover)
 
     const sites = chapter.locations.filter(location => this.matches(location, chapter))
     if (!sites.length) {
@@ -447,12 +452,18 @@ class AtlasOverlay {
       card.dataset.placeId = location.id
       card.disabled = !unlocked
       card.setAttribute('aria-current', 'false')
-      const number = make('span', 'atlas-site-number', digits(index + 1).padStart(2, '٠'))
+      const state = visitState(visited, solved)
+      card.dataset.visitState = state.key
+      const number = digits(index + 1).padStart(2, '٠')
       const kind = make('span', `atlas-kind atlas-kind-${location.kind}`, `${KIND_ICON[location.kind]} ${KIND_LABEL[location.kind]}`)
       const copy = make('span', 'atlas-site-copy')
-      copy.append(make('strong', undefined, location.name), make('small', undefined, key ? 'دليل أساسي' : (visited ? (solved ? 'الأثر مثبت' : 'شوهد — تابع الفحص') : 'مشهد حر')))
-      const mark = make('span', 'atlas-site-mark', solved ? '✓' : key ? '◆' : '·')
-      card.append(number, kind, copy, mark)
+      copy.append(make('strong', undefined, location.name), make('small', undefined, `مكان ${number} · ${key ? 'دليل أساسي' : 'مشهد حر'}`))
+      const top = make('span', 'folio-card-header')
+      top.append(kind, chapterStamp(chapter.id, 'card'))
+      const status = make('span', 'folio-status'), symbol = make('span','state-symbol',state.symbol)
+      symbol.setAttribute('aria-hidden','true'); status.append(symbol, document.createTextNode(state.label))
+      card.setAttribute('aria-label', `${location.name}، مكان ${number}، ${key ? 'دليل أساسي' : 'مشهد حر'}، ${KIND_LABEL[location.kind]}، ${state.label}`)
+      card.append(top, copy, status)
       card.addEventListener('click', () => this.selectPlace(location.id))
       grid.append(card)
     })
@@ -556,7 +567,7 @@ class AtlasOverlay {
       callout.append(make('span', 'atlas-callout-icon', '⌕'), calloutCopy, action)
       body.append(callout)
     } else body.append(this.evidenceWorkbench(location, solved))
-    const reference = make('p', 'atlas-reference-note', `المشهد ${digits(locationIndex(chapter.id, location.id) + 1)} من الدفتر · ${visited ? 'الأثر مقروء' : 'الأثر لم يُفحص بعد'}`)
+    const reference = make('p', 'atlas-reference-note', `المشهد ${digits(locationIndex(chapter.id, location.id) + 1)} من الدفتر · ${visitState(visited, solved).label}`)
     body.append(reference)
     this.detail.append(image, body)
     if (this.run.canConclude(chapter.id)) this.detail.append(this.renderConclusion(chapter))
@@ -569,7 +580,8 @@ class AtlasOverlay {
     workbench.setAttribute('aria-label', 'الدليل والسؤال في مساحة واحدة')
 
     const heading = make('div', 'atlas-workbench-heading')
-    heading.append(make('span', 'atlas-step', '٠٢ · الفحص'), make('h3', undefined, 'الدليل والسؤال'))
+    const step = make('span', 'atlas-step'); step.append(chapterStamp(this.selectedChapterId, 'evidence'), document.createTextNode('٠٢ · الفحص'))
+    heading.append(step, make('h3', undefined, 'الدليل والسؤال'))
     heading.append(make('p', 'atlas-workbench-note', 'الدليل قدامك والسؤال تحته مباشرة؛ افتح الأصل وقت ما تحتاج، من غير ما تفقد موضعك.'))
     workbench.append(heading)
 
@@ -736,10 +748,9 @@ class AtlasOverlay {
   private selectPlace(id: string): void {
     const chapter = this.chapter()
     if (!chapter || !this.chapterUnlocked(chapter.id)) return
-    const wasVisited = this.locationVisited(chapter.id, id)
     this.selectedPlaceId = id
     this.run.visit(id)
-    this.inspected = wasVisited || this.locationSolved(chapter.id, id)
+    this.inspected = this.run.hasInspected(id)
     this.evidenceDiscussed = this.inspected
     this.artifactExpanded = false
     this.feedback = ''
@@ -753,6 +764,7 @@ class AtlasOverlay {
 
   private inspect(location: AtlasLocation): void {
     if (!this.locationVisited(this.selectedChapterId, location.id)) this.run.visit(location.id)
+    this.run.recordInspection(location.id)
     this.inspected = true
     const isKey = this.keySites.has(keyOf(this.selectedChapterId, location.id))
     this.evidenceDiscussed = !isKey || this.locationSolved(this.selectedChapterId, location.id)

@@ -15,6 +15,7 @@ const uniqStrings = (value: unknown): string[] => Array.isArray(value) ? [...new
 /** Takes an explicit catalog and adapter so tests can exercise the full state machine without a DOM. */
 export class AtlasEngine {
   readonly state: AtlasState
+  private readonly inspections = new Set<string>()
   private readonly key: string
   private readonly catalog: ReadonlyMap<string, AtlasChapter>
   constructor(private readonly chapters: readonly AtlasChapter[], slot: string, private readonly store: StorageAdapter & {readonly isDegraded?: boolean}) {
@@ -36,6 +37,8 @@ export class AtlasEngine {
     const visited = [...new Set([...uniqStrings(raw.visited).filter(id => permitted.has(id)), ...solved])]
     const placeId = chapter.locations.some(p => p.id === raw.placeId && visited.includes(p.id)) ? raw.placeId! : null
     this.state = { v: 1, chapterId: chapter.id, placeId, closed, solved, visited }
+    // Older saves only recorded visits. A solved clue is verified; a visit alone proves nothing.
+    try { for (const id of uniqStrings(JSON.parse(store.get(this.key + '.inspections') ?? '[]'))) if (visited.includes(id)) this.inspections.add(id) } catch { /* optional field notes */ }
   }
   get persistent(): boolean { return !this.store.isDegraded }
   private save(): void { this.store.set(this.key, JSON.stringify(this.state)) }
@@ -52,6 +55,12 @@ export class AtlasEngine {
     if (!ch.locations.some(p => p.id === id)) return false
     if (!this.state.visited.includes(id)) this.state.visited.push(id)
     this.state.placeId = id; this.save(); return true
+  }
+  hasInspected(id: string): boolean { return this.inspections.has(id) || this.state.solved.includes(id) }
+  recordInspection(id: string): void {
+    if (this.state.placeId !== id || !this.state.visited.includes(id) || this.hasInspected(id)) return
+    this.inspections.add(id)
+    try { this.store.set(this.key + '.inspections', JSON.stringify([...this.inspections])) } catch { /* usable in memory */ }
   }
   answer(id: string, choice: number): boolean {
     if (this.state.placeId !== id) return false
