@@ -1,10 +1,11 @@
+import { arabicDigits } from '../core/clock'
 import type { GradeLabel } from '../core/grade'
 
 /** Short, grade-sensitive coda lines. Missing/future case entries intentionally fall back to finale.ending. */
 export const ENDINGS: Record<string, Partial<Record<GradeLabel, string[]>>> = {
   case01: {
     'ممتاز': [
-      'الخيط اتشدّ للآخر: كل ورقة وصورة وشهادة دخلت الملف من غير فراغ.',
+      'الخيط اتشدّ للآخر: تقريرك طلع متماسك ومدعوم بما جمعته.',
       'النيابة استلمت القضية وهي عارفة إن تغيير حدود القطعة ١٥ ماكانش صدفة.',
       'محمود ضحك وقال: «إنت ما لقيتنيش بس… إنت رجّعت الحكاية لصاحبها».',
     ],
@@ -26,7 +27,7 @@ export const ENDINGS: Record<string, Partial<Record<GradeLabel, string[]>>> = {
   },
   case02: {
     'ممتاز': [
-      'الظرف الأسود والتسجيل وصورة السور اتقفلوا في ملف واحد بلا ثغرة.',
+      'الخيوط اللي جمعتها اتقابلت في سجل واحد متماسك، فبقى لكل خطوة سند واضح.',
       'أدهم اختار يحكي قبل ما يختفي، وسلمى حطّت سجل الأرشيف على الترابيزة.',
       'بعد ما خلصت القضية، البحر فضل ساكت… كأنه أخيرًا بطل يخبي حد.',
     ],
@@ -46,6 +47,29 @@ export const ENDINGS: Record<string, Partial<Record<GradeLabel, string[]>>> = {
       'الموجة مسحت أثرًا على الرمل، وسابت لك وعدًا بقضية ثالثة.',
     ],
   },
+}
+
+export type EndingConsequenceContext = {
+  foundRequired: number
+  requiredTotal: number
+  peopleMet: number
+  confrontations: number
+  wrongAccusations: number
+}
+
+/** Post-solution coda: only aggregates already-known actions and never names missing evidence. */
+export function endingConsequences(caseId: string, context: EndingConsequenceContext): string[] {
+  const lines: string[] = []
+  const found = Math.max(0, Math.min(context.requiredTotal, context.foundRequired))
+  const total = Math.max(0, context.requiredTotal)
+  if (total > 0 && found === total) lines.push('كل الأدلة المطلوبة وصلت للمحضر، والرواية النهائية بقت مسنودة بما اتجمع.')
+  else if (total > 0) lines.push(`المحضر اتقفل على ${arabicDigits(found)} من ${arabicDigits(total)} دليل مطلوب؛ تفاصيل اللي ماوصلش للملف ما اتضافتش.`)
+  if (context.peopleMet > 0) lines.push(`سمعت لشهادة ${arabicDigits(context.peopleMet)} من أهل القضية قبل ما تقفل الملف.`)
+  if (context.confrontations > 0) lines.push(`سجّل المحضر ${arabicDigits(context.confrontations)} مواجهة بأدلة كانت معاك وقتها.`)
+  if (context.wrongAccusations > 0) lines.push('اللي اتوجّه له اتهام غير صحيح احتاج وقتًا عشان يرجع يتكلم؛ حتى بعد قفل القضية، أثر الاستعجال فضل حاضر.')
+  else lines.push('اتقفلت القضية من غير اتهام خاطئ، فمحدّش اضطر يدفع تمن اختيار غير محسوم.')
+  if (caseId === 'case01' && context.peopleMet >= 3 && context.confrontations === 0) lines.push('محمود قال إن هدوءك خلّى اللي حواليه يحكوا من غير ما يحسّوا إنهم متهمين.')
+  return lines
 }
 
 export function endingLines(caseId: string, grade: GradeLabel, fallback: string[]): string[] {

@@ -15,6 +15,10 @@ import { newProgressStats, type Profile, type ProfileService, type Progress } fr
 export type SessionDeps = { events: EventsDb; profiles: ProfileService; hints: HintService; now: () => number; onSave?: (status: 'saved' | 'error') => void }
 type Listener = (events: CaseEvent[]) => void
 
+function emptyCaseSnapshot() {
+  return { flags: [], evidence: [], deductions: [], hotspots: [], seenChoices: [], reviewedEvidence: [], threads: [], caseLog: [], offended: [] }
+}
+
 export class Session {
   readonly clock: GameClock
   readonly progress: Progress
@@ -29,10 +33,25 @@ export class Session {
     this.progress.cases ??= { [this.progress.caseId || 'case01']: this.progress.case }
     this.progress.caseStats ??= { [this.progress.caseId]: this.progress.stats }
     this.progress.caseStats[this.progress.caseId] ??= this.progress.stats ?? newProgressStats()
-    this.progress.stats = this.progress.caseStats[this.progress.caseId]
-    const snapshot = this.progress.cases[this.progress.caseId] ?? this.progress.case
-    this.progress.case = snapshot
-    this.progress.cases[this.progress.caseId] = snapshot
+    this.progress.replayCases ??= {}
+    this.progress.replayCaseStats ??= {}
+    this.progress.activeRun = this.progress.activeRun === 'replay' && this.progress.replayCases[this.progress.caseId] ? 'replay' : 'main'
+    if (this.progress.activeRun === 'replay' && !this.progress.mainRun) {
+      this.progress.mainRun = {
+        storyMinutes: this.progress.storyMinutes, penaltyMs: this.progress.penaltyMs ?? 0,
+        position: { ...this.progress.position },
+      }
+    }
+    const mainSnapshot = this.progress.cases[this.progress.caseId] ?? this.progress.case
+    const snapshot = this.progress.activeRun === 'replay' ? this.progress.replayCases[this.progress.caseId] : mainSnapshot
+    if (this.progress.activeRun === 'main') {
+      this.progress.case = mainSnapshot
+      this.progress.cases[this.progress.caseId] = mainSnapshot
+      this.progress.stats = this.progress.caseStats[this.progress.caseId]
+    } else {
+      this.progress.replayCaseStats[this.progress.caseId] ??= newProgressStats()
+      this.progress.stats = this.progress.replayCaseStats[this.progress.caseId]
+    }
     const file = getCase(this.progress.caseId)
     restoreLegacyThreads(snapshot, file)
     this.clock = new GameClock({ mode: this.progress.mode, now: deps.now })
@@ -46,6 +65,7 @@ export class Session {
   get mode() { return this.progress.mode }
   get caseId() { return this.progress.caseId }
   get caseFile() { return this.engine.file }
+  get isReplay() { return this.progress.activeRun === 'replay' }
 
   lastEvidence() {
     const id = Array.from(this.state.evidence.keys()).at(-1)
@@ -100,10 +120,21 @@ export class Session {
   startCase(id: string): boolean {
     const target = getCase(id)
     if (!target || (target.id !== id && id !== 'case01')) return false
+    const leavingReplay = this.isReplay
     this.save()
-    const snapshot = this.progress.cases?.[id] ?? { flags: [], evidence: [], deductions: [], hotspots: [], seenChoices: [] }
+    if (leavingReplay && this.progress.mainRun) {
+      const bookmark = this.progress.mainRun
+      this.progress.storyMinutes = bookmark.storyMinutes
+      this.progress.penaltyMs = bookmark.penaltyMs
+      this.progress.position = { ...bookmark.position }
+      this.clock.restore(bookmark.storyMinutes)
+      this.clock.restorePenalty(bookmark.penaltyMs)
+      this.progress.mainRun = undefined
+    }
+    const snapshot = this.progress.cases?.[id] ?? emptyCaseSnapshot()
     restoreLegacyThreads(snapshot, target)
     this.progress.caseId = id
+    this.progress.activeRun = 'main'
     this.progress.case = snapshot
     this.progress.cases ??= {}
     this.progress.cases[id] = snapshot
@@ -119,6 +150,37 @@ export class Session {
   }
 
   nextCaseId(): string | undefined { return registryNextCaseId(this.caseId) }
+
+  /** Start a clean replay only after the original archived run solved this case. */
+  startReplay(): boolean {
+    const original = this.progress.cases?.[this.caseId] ?? this.progress.case
+    if (!original.flags.includes('case_solved')) return false
+    const alreadyReplaying = this.isReplay
+    this.save()
+    if (!alreadyReplaying) {
+      this.progress.mainRun = {
+        storyMinutes: this.clock.elapsedStoryMinutes, penaltyMs: this.clock.penaltyMs,
+        position: { ...this.progress.position },
+      }
+    }
+    this.progress.activeRun = 'replay'
+    this.progress.replayCases ??= {}
+    this.progress.replayCaseStats ??= {}
+    const snapshot = emptyCaseSnapshot()
+    this.progress.replayCases[this.caseId] = snapshot
+    this.progress.replayCaseStats[this.caseId] = newProgressStats()
+    this.progress.stats = this.progress.replayCaseStats[this.caseId]
+    this.clock.restore(0)
+    this.clock.restorePenalty(0)
+    this.progress.storyMinutes = 0
+    this.progress.penaltyMs = 0
+    this.state = CaseState.from(snapshot)
+    this.engine = new CaseEngine(getCase(this.caseId), this.state, () => this.gateContext())
+    this.deps.hints.reset()
+    this.clock.setEvidenceCount(0)
+    this.save()
+    return true
+  }
 
   /** True when the character has a part (dialogue) in the active case. */
   inCase(c: CharacterProfile): boolean {
@@ -217,7 +279,8 @@ export class Session {
   }
 
   gradeReport(): GradeResult {
-    return computeGrade(this.progress.caseStats ?? { [this.caseId]: this.progress.stats }, this.caseFile, this.state)
+    const stats = this.isReplay ? { [this.caseId]: this.progress.stats } : this.progress.caseStats ?? { [this.caseId]: this.progress.stats }
+    return computeGrade(stats, this.caseFile, this.state)
   }
   tick(seconds: number): void { this.clock.tick(seconds); this.progress.playMs += seconds * 1000 }
   setPosition(zone: 'abis' | 'city', x: number, z: number, yaw: number): void { this.progress.position = { zone, x, z, yaw } }
@@ -227,11 +290,19 @@ export class Session {
     if (persist) this.save()
   }
   save(): void {
-    this.progress.case = this.state.snapshot()
-    this.progress.cases ??= {}
-    this.progress.cases[this.caseId] = this.progress.case
-    this.progress.caseStats ??= {}
-    this.progress.caseStats[this.caseId] = this.progress.stats
+    const snapshot = this.state.snapshot()
+    if (this.isReplay) {
+      this.progress.replayCases ??= {}
+      this.progress.replayCaseStats ??= {}
+      this.progress.replayCases[this.caseId] = snapshot
+      this.progress.replayCaseStats[this.caseId] = this.progress.stats
+    } else {
+      this.progress.case = snapshot
+      this.progress.cases ??= {}
+      this.progress.cases[this.caseId] = snapshot
+      this.progress.caseStats ??= {}
+      this.progress.caseStats[this.caseId] = this.progress.stats
+    }
     this.progress.storyMinutes = this.clock.elapsedStoryMinutes
     this.progress.penaltyMs = this.clock.penaltyMs
     try {

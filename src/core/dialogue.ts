@@ -47,7 +47,9 @@ export class DialogueSession {
     const choices = this.node?.choices ?? []
     return choices
       .map((choice, index) => ({ choice, index }))
-      .filter(({ choice, index }) => this.caseEngine.matches(choice.when) && !(choice.once && this.caseEngine.state.seenChoices.has(this.choiceKey(index))))
+      .filter(({ choice, index }) => this.caseEngine.matches(choice.when)
+        && (!choice.present || this.caseEngine.has(choice.present))
+        && !(choice.once && this.caseEngine.state.seenChoices.has(this.choiceKey(index))))
   }
 
   /** Moral path a choice leads to (its own effects, or those of the node it opens). */
