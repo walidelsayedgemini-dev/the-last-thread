@@ -73,7 +73,7 @@ try {
 
   // ---- 1. Main menu and the active 2D scene -------------------------------------------------------------------------
   if (!process.env.SMOKE_MOBILE_ONLY && !process.env.SMOKE_SETTINGS_ONLY) {
-  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-EG' })
+  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-EG', serviceWorkers: 'block' })
   const title = await open(desktop, errors, '')
   await title.waitForFunction(() => document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 30_000 })
   assert(await title.evaluate(() => document.documentElement.dir === 'rtl'), 'document is not RTL')
@@ -139,8 +139,8 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.casefile').waitFor({ state: 'hidden' })
   const tilePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
-  await page.route('https://server.arcgisonline.com/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tilePng }))
+  await page.route('https://server.arcgisonline.com/**', route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: tilePng }))
   await page.evaluate(() => window.__ltt.investigation.setTab('map'))
   await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
   const firstMapGoal = await page.evaluate(() => {
@@ -232,6 +232,7 @@ try {
     const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
     return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
   })
+  await page.waitForFunction(() => { const c = document.querySelector('.rm-canvas')?.getBoundingClientRect(), m = document.querySelector('.rm-pin.current')?.getBoundingClientRect(); return c && m && (m.left+m.right)/2 >= c.left && (m.left+m.right)/2 <= c.right && (m.top+m.bottom)/2 >= c.top && (m.top+m.bottom)/2 <= c.bottom }, null, { timeout: 5000 })
   assert(allMarkers > 5 && await markerVisible(), `focused map did not display Mahmoud’s house (${allMarkers} markers)`)
   await mapScope.click()
   await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).waitFor({ state: 'visible' })
