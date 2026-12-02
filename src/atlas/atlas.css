@@ -130,7 +130,8 @@
 .atlas-chapter-button { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 70px; padding: 7px; border: 0; background: transparent; text-align: start; cursor: pointer; }
 .atlas-chapter-button:disabled { opacity: .47; }
 .atlas-chapter-button:not(:disabled):hover { background: #ffffff08; }
-.atlas-chapter-thumb { display: block; width: 52px; height: 53px; border-radius: 3px; background-position: center; background-size: cover; filter: saturate(.65) contrast(1.05); }
+.atlas-chapter-thumb { display: block; width: 52px; height: 53px; overflow: hidden; border-radius: 3px; background: #1a2b30; filter: saturate(.65) contrast(1.05); }
+.atlas-chapter-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .atlas-chapter-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .atlas-chapter-copy strong { overflow: hidden; color: #f0e7d9; font-size: .86rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .atlas-chapter-copy small, .atlas-chapter-meta { color: var(--atlas-muted); font-size: .7rem; }
@@ -214,6 +215,10 @@
 .atlas-outcome h3 { color: var(--atlas-ok); }
 .atlas-outcome p { margin: 3px 0; color: #c5ddcd; font-size: .78rem; line-height: 1.7; }
 .atlas-outcome-signature { color: #a9c7b7 !important; font-size: .7rem !important; }
+.atlas-next-clue { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; padding: 10px 11px; border: 1px solid #d8b97955; background: #d8b9790c; }
+.atlas-next-clue-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; color: var(--atlas-muted); font-size: .7rem; }
+.atlas-next-clue-copy strong { overflow: hidden; color: #f0ddb7; font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+.atlas-next-clue .atlas-button { flex: 0 0 auto; min-height: 38px; padding-inline: 12px; font-size: .74rem; }
 .atlas-feedback { margin: 12px 0 0; padding: 9px 11px; border-inline-start: 3px solid var(--atlas-gold); color: #e7dcc7; background: #d8b9790d; font-size: .76rem; line-height: 1.7; }
 .atlas-feedback.is-good { border-color: var(--atlas-ok); background: #73c69e0d; }
 .atlas-feedback.is-bad { border-color: var(--atlas-red-bright); background: #d15b5e12; }
@@ -347,7 +352,8 @@
   box-shadow: 0 14px 32px #0004;
 }
 .atlas-chapter-banner > img {
-  width: 100%;
+	display: block;
+	width: 100%;
   height: 100%;
   min-height: 178px;
   object-fit: cover;
@@ -503,7 +509,9 @@
   .atlas-workbench .atlas-puzzle-note { margin-bottom: 6px; }
   .atlas-artifact-viewer > .atlas-button { position: sticky; top: 0; z-index: 2; width: 100%; }
   .atlas-evidence-prompt .atlas-button { width: 100%; }
-  .atlas-dialogue-line { grid-template-columns: 4.2rem minmax(0, 1fr); gap: 5px; }
+	.atlas-dialogue-line { grid-template-columns: 4.2rem minmax(0, 1fr); gap: 5px; }
+	.atlas-next-clue { align-items: stretch; flex-direction: column; gap: 8px; }
+	.atlas-next-clue .atlas-button { width: 100%; }
 }
 /* Give the actual place, rather than the navigation, the screen on small devices. */
 @media(max-width:680px){

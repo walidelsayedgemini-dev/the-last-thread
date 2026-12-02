@@ -11,6 +11,7 @@ type RunLike = AtlasRun & { persistent?: boolean }
 
 const SCENES = import.meta.glob('../assets/scenes/*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
 const PLATES = import.meta.glob('./art/ch*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
+const THUMBS = import.meta.glob('./thumbs/ch*.webp', { eager: true, query: '?url', import: 'default' }) as ImageMap
 const SCENE_STEMS = [
   'alexandria-street', 'mansheya', 'corniche', 'qaitbay-harbor', 'abis-fields',
   'abis-market', 'canal-bridge', 'kom-dikka', 'old-school', 'waterwheel',
@@ -35,7 +36,11 @@ function imageFor(index: number): string | undefined {
 }
 
 function chapterPlate(chapterId: string): string | undefined {
-  return PLATES[`./art/${chapterId}.webp`]
+	return PLATES[`./art/${chapterId}.webp`]
+}
+
+function chapterThumb(chapterId: string): string | undefined {
+	return THUMBS[`./thumbs/${chapterId}.webp`]
 }
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -352,10 +357,20 @@ class AtlasOverlay {
       chapterButton.dataset.chapterId = chapter.id
       chapterButton.disabled = !unlocked
       chapterButton.setAttribute('aria-current', chapter.id === this.selectedChapterId ? 'page' : 'false')
-      chapterButton.setAttribute('aria-label', `${chapter.title}، ${unlocked ? `${digits(solved)} آثار` : 'مغلق'}`)
-      const thumb = make('span', 'atlas-chapter-thumb')
-      const src = chapterPlate(chapter.id) ?? imageFor(chapters.indexOf(chapter) * 10)
-      if (src) thumb.style.backgroundImage = `url("${src}")`
+		chapterButton.setAttribute('aria-label', `${chapter.title}، ${unlocked ? `${digits(solved)} آثار` : 'مغلق'}`)
+		const thumb = make('span', 'atlas-chapter-thumb')
+		const src = chapterThumb(chapter.id)
+		if (src) {
+			const image = document.createElement('img')
+			image.src = src
+			image.alt = ''
+			image.width = 320
+			image.height = 180
+			image.loading = 'lazy'
+			image.decoding = 'async'
+			image.setAttribute('aria-hidden', 'true')
+			thumb.append(image)
+		}
       const copy = make('span', 'atlas-chapter-copy')
       copy.append(make('strong', undefined, chapter.title), make('small', undefined, chapter.district))
       const meta = make('span', 'atlas-chapter-meta', closed ? 'مغلق ✓' : `${digits(solved)} / ${digits(chapter.locations.length)}`)
@@ -447,13 +462,16 @@ class AtlasOverlay {
   private chapterBanner(chapter: AtlasChapter): HTMLElement {
     const banner = make('section', 'atlas-chapter-banner')
     const plate = chapterPlate(chapter.id)
-    if (plate) {
-      const image = document.createElement('img')
-      image.src = plate
-      image.alt = `لوحة ${chapter.title}`
-      image.loading = 'eager'
-      banner.append(image)
-    }
+	if (plate) {
+		const image = document.createElement('img')
+		image.src = plate
+		image.alt = `لوحة ${chapter.title}`
+		image.width = 1200
+		image.height = 675
+		image.loading = 'lazy'
+		image.decoding = 'async'
+		banner.append(image)
+	}
     const copy = make('div', 'atlas-chapter-banner-copy')
     const solvedEssential = KEY_POSITIONS.filter(index => this.locationSolved(chapter.id, chapter.locations[index].id)).length
     const nextKey = KEY_POSITIONS.map(index => chapter.locations[index]).find(location => !this.locationSolved(chapter.id, location.id))
@@ -463,11 +481,12 @@ class AtlasOverlay {
       make('p', undefined, `ثلاثة أدلة أساسية تقفل قراءة الفصل. الـ${digits(17)} موقع الباقيين مفتوحين للزيارة من غير ترتيب.`),
     )
     const meter = make('p', 'atlas-essential-count', `${digits(solvedEssential)} / ${digits(KEY_POSITIONS.length)} أدلة أساسية مثبتة`)
-    copy.append(meter)
-    if (nextKey) {
-      const lead = button(`ابدأ بـ ${nextKey.name}`, 'atlas-button atlas-primary atlas-lead')
-      lead.dataset.atlas = 'lead'
-      lead.addEventListener('click', () => this.selectPlace(nextKey.id))
+	copy.append(meter)
+	if (nextKey) {
+		const lead = button(`الخيط التالي: ${nextKey.name}`, 'atlas-button atlas-primary atlas-lead')
+		lead.dataset.atlas = 'lead'
+		lead.setAttribute('aria-label', `الخيط التالي: ${nextKey.name}`)
+		lead.addEventListener('click', () => this.selectPlace(nextKey.id))
       copy.append(lead)
     } else if (!this.run.canConclude(chapter.id)) {
       copy.append(make('p', 'atlas-muted', 'الأدلة الأساسية اتجمعت؛ راجع قرار الفصل من آخر القائمة.'))
@@ -500,13 +519,16 @@ class AtlasOverlay {
     const examined = this.inspected || solved
     const image = make('div', 'atlas-hero')
     const src = chapterPlate(chapter.id) ?? imageFor(locationIndex(chapter.id, location.id))
-    if (src) {
-      const img = document.createElement('img')
-      img.src = src
-      img.alt = `لوحة ${chapter.title}`
-      img.loading = 'eager'
-      image.append(img)
-    }
+	if (src) {
+		const img = document.createElement('img')
+		img.src = src
+		img.alt = `لوحة ${chapter.title}`
+		img.width = 1200
+		img.height = 675
+		img.loading = 'eager'
+		img.decoding = 'async'
+		image.append(img)
+	}
     image.append(make('div', 'atlas-hero-shade'))
     const heroText = make('div', 'atlas-hero-text')
     const sceneHeading = make('h2', 'atlas-scene-heading', location.name)
@@ -645,13 +667,25 @@ class AtlasOverlay {
     return section
   }
 
-  private outcome(location: AtlasLocation): HTMLElement {
-    const section = make('section', 'atlas-outcome')
-    section.dataset.atlas = 'outcome'
-    section.tabIndex = -1
-    section.append(make('span', 'atlas-step', '٠٤ · النتيجة'), make('h3', undefined, 'الأثر اتثبت'), make('p', undefined, location.reason), make('p', 'atlas-outcome-signature', `مرجع مثبت باسم: ${location.name} · ${location.observation}`))
-    return section
-  }
+	private outcome(location: AtlasLocation): HTMLElement {
+		const section = make('section', 'atlas-outcome')
+		section.dataset.atlas = 'outcome'
+		section.tabIndex = -1
+		section.append(make('span', 'atlas-step', '٠٤ · النتيجة'), make('h3', undefined, 'الأثر اتثبت'), make('p', undefined, location.reason), make('p', 'atlas-outcome-signature', `مرجع مثبت باسم: ${location.name} · ${location.observation}`))
+		const chapter = this.chapter()
+		const next = chapter ? this.nextEssential(chapter) : undefined
+		if (chapter && next) {
+			const nextAction = make('div', 'atlas-next-clue')
+			nextAction.append(make('span', 'atlas-next-clue-copy', 'الخطوة التالية'), make('strong', undefined, next.name))
+			const nextButton = button('الخيط التالي', 'atlas-button atlas-primary')
+			nextButton.dataset.atlas = 'next-essential'
+			nextButton.setAttribute('aria-label', `الخيط التالي: ${next.name}`)
+			nextButton.addEventListener('click', () => this.selectPlace(next.id))
+			nextAction.append(nextButton)
+			section.append(nextAction)
+		}
+		return section
+	}
 
   private feedbackBox(): HTMLElement {
     const box = make('div', `atlas-feedback is-${this.feedbackKind}`)
@@ -757,11 +791,15 @@ class AtlasOverlay {
     requestAnimationFrame(() => this.detail.querySelector<HTMLButtonElement>('[data-atlas="discuss-evidence"]')?.focus({ preventScroll: true }))
   }
 
-  private relevantLocations(chapter: AtlasChapter): AtlasLocation[] {
-    return KEY_POSITIONS.map(index => chapter.locations[index]).filter(location => this.locationSolved(chapter.id, location.id))
-  }
+	private relevantLocations(chapter: AtlasChapter): AtlasLocation[] {
+		return KEY_POSITIONS.map(index => chapter.locations[index]).filter(location => this.locationSolved(chapter.id, location.id))
+	}
 
-  private renderConclusion(chapter: AtlasChapter): HTMLElement {
+	private nextEssential(chapter: AtlasChapter): AtlasLocation | undefined {
+		return KEY_POSITIONS.map(index => chapter.locations[index]).find(location => !this.locationSolved(chapter.id, location.id))
+	}
+
+	private renderConclusion(chapter: AtlasChapter): HTMLElement {
     const section = make('section', 'atlas-conclusion')
     section.dataset.atlas = 'conclusion'
     const closed = this.chapterClosed(chapter.id)
