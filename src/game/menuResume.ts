@@ -133,15 +133,17 @@ export function saveStoryTitleResume(resume: Omit<StoryTitleResume, 'source' | '
 /** Mark the atlas as the last active notebook, optionally with labels captured from its UI. */
 export function markAtlasTitleActive(details: Pick<AtlasTitleResume, 'chapterId' | 'chapterLabel' | 'placeId' | 'placeLabel' | 'lastClue'> = {}): void {
   const previous = readMeta()
-  writeMeta({
+  const next: TitleMeta = {
     source: 'atlas',
     ...(validText(details.chapterId) ? { chapterId: details.chapterId } : validText(previous.chapterId) ? { chapterId: previous.chapterId } : {}),
     ...(validText(details.chapterLabel) ? { chapterLabel: details.chapterLabel } : validText(previous.chapterLabel) ? { chapterLabel: previous.chapterLabel } : {}),
     ...(validText(details.placeId) ? { placeId: details.placeId } : validText(previous.placeId) ? { placeId: previous.placeId } : {}),
     ...(validText(details.placeLabel) ? { placeLabel: details.placeLabel } : validText(previous.placeLabel) ? { placeLabel: previous.placeLabel } : {}),
     ...(validText(details.lastClue) ? { lastClue: details.lastClue } : validText(previous.lastClue) ? { lastClue: previous.lastClue } : {}),
-    updatedAt: Date.now(),
-  })
+  }
+  // DOM mutations within the same clue (e.g. zoom output) are not a new bookmark.
+  if (previous.source === 'atlas' && Object.keys(next).every(k => next[k as keyof TitleMeta] === previous[k as keyof TitleMeta])) return
+  writeMeta({ ...next, updatedAt: Date.now() })
 }
 
 /** Capture a compact label from the open atlas without importing its chapter catalog. */

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ATLAS_DEVICE_KEY,
   TITLE_RESUME_KEY,
@@ -43,6 +43,19 @@ describe('title resume sidecar', () => {
     expect(readTitleResume()).toEqual(expect.objectContaining({
       source: 'atlas', chapterId: 'ch02', chapterLabel: 'المدينة والبحر', placeId: 'ch02-p07', placeLabel: 'موقف الرمل', lastClue: 'الأثر: سهم على الحجر', visited: 2, solved: 1, closed: 1,
     }))
+  })
+
+  it('does not synchronously rewrite a bookmark on repeated interactions with the same clue', () => {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+    const writes = vi.spyOn(storage, 'setItem')
+    try {
+      markAtlasTitleActive({ chapterId: 'ch01', placeLabel: 'ظرف الندى' })
+      markAtlasTitleActive({ chapterId: 'ch01', placeLabel: 'ظرف الندى' })
+      markAtlasTitleActive({})
+      expect(writes).toHaveBeenCalledTimes(1)
+      markAtlasTitleActive({ lastClue: 'قصاصة جديدة' })
+      expect(writes).toHaveBeenCalledTimes(2)
+    } finally { writes.mockRestore() }
   })
 
   it('does not mark a new profile as started until real progress exists', () => {
