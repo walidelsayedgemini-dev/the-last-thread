@@ -1,0 +1,105 @@
+[data-atlas-root] .atlas-lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+[data-atlas-root] .atlas-lead {
+  display: inline-grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1px;
+  min-width: 13rem;
+  text-align: start;
+}
+
+[data-atlas-root] .atlas-lead-action,
+[data-atlas-root] .atlas-next-essential-action {
+  color: #fff7ec;
+  font-size: .8rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+[data-atlas-root] .atlas-lead-location,
+[data-atlas-root] .atlas-next-essential-location {
+  overflow: hidden;
+  max-width: 30ch;
+  color: #f0d9b0;
+  font-size: .68rem;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-atlas-root] .atlas-explore-sites {
+  border-color: #d8b9798a;
+  background: #16272ecc;
+  color: #f0ddb7;
+}
+
+[data-atlas-root] .atlas-explore-sites:hover:not(:disabled) {
+  background: #22353a;
+}
+
+[data-atlas-root] .atlas-next-clue {
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+[data-atlas-root] .atlas-next-clue-copy {
+  justify-content: center;
+}
+
+[data-atlas-root] .atlas-next-clue-copy strong {
+  color: #f0ddb7;
+  font-size: .8rem;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+[data-atlas-root] .atlas-next-clue-copy small {
+  overflow: hidden;
+  color: #b7c7be;
+  font-size: .68rem;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-atlas-root] .atlas-next-essential {
+  display: inline-grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1px;
+  min-width: 10rem;
+  text-align: start;
+}
+
+[data-atlas-root] .atlas-review-conclusion {
+  border-color: #73c69e8c;
+  background: linear-gradient(135deg, #2b594a, #24433b);
+}
+
+@media (max-width: 680px) {
+  [data-atlas-root] .atlas-lead-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  [data-atlas-root] .atlas-lead,
+  [data-atlas-root] .atlas-explore-sites {
+    width: 100%;
+  }
+
+  [data-atlas-root] .atlas-next-clue > .atlas-button {
+    width: 100%;
+  }
+
+  [data-atlas-root] .atlas-next-essential {
+    min-width: 0;
+  }
+}

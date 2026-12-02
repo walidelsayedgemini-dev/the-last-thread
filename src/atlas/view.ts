@@ -1,9 +1,11 @@
 import './atlas.css'
+import './lead-actions.css'
 import './chapterIdentity.css'
 import { chapterStamp, visitState, chapterMark } from './chapterIdentity'
 import { chapters, type AtlasChapter, type AtlasLocation } from './content'
 import { createDesk, evidenceThumb } from './evidenceDesk'
 import { makeExhibit } from './exhibits'
+import { focusAtlasConclusion, focusAtlasSites, keySiteAction } from './leadActions'
 import { AtlasRun } from './progress'
 
 type AtlasOpts = { slot: string; exit: () => void }
@@ -477,10 +479,10 @@ class AtlasOverlay {
     if (this.run.canConclude(chapter.id)) this.siteList.append(this.renderConclusion(chapter))
   }
 
-  private chapterBanner(chapter: AtlasChapter): HTMLElement {
-    const banner = make('section', 'atlas-chapter-banner')
-    const plate = chapterPlate(chapter.id)
-	if (plate) {
+	private chapterBanner(chapter: AtlasChapter): HTMLElement {
+		const banner = make('section', 'atlas-chapter-banner')
+		const plate = chapterPlate(chapter.id)
+		if (plate) {
 		const image = document.createElement('img')
 		const compactCover = PHONE_COVERS[`./phone-covers/${chapter.id}.webp`]
 		if (compactCover) {
@@ -501,22 +503,43 @@ class AtlasOverlay {
     copy.append(
       make('p', 'atlas-overline', 'لوحة الفصل'),
       make('h3', undefined, 'الخيط يبدأ من هنا'),
-      make('p', undefined, `ثلاثة أدلة أساسية تقفل قراءة الفصل. الـ${digits(17)} موقع الباقيين مفتوحين للزيارة من غير ترتيب.`),
-    )
-    const meter = make('p', 'atlas-essential-count', `${digits(solvedEssential)} / ${digits(KEY_POSITIONS.length)} أدلة أساسية مثبتة`)
-	copy.append(meter)
-	if (nextKey) {
-		const lead = button(`الخيط التالي: ${nextKey.name}`, 'atlas-button atlas-primary atlas-lead')
-		lead.dataset.atlas = 'lead'
-		lead.setAttribute('aria-label', `الخيط التالي: ${nextKey.name}`)
-		lead.addEventListener('click', () => this.selectPlace(nextKey.id))
-      copy.append(lead)
-    } else if (!this.run.canConclude(chapter.id)) {
-      copy.append(make('p', 'atlas-muted', 'الأدلة الأساسية اتجمعت؛ راجع قرار الفصل من آخر القائمة.'))
-    }
-    banner.append(copy)
-    return banner
-  }
+		make('p', undefined, `ثلاثة أدلة أساسية تقفل قراءة الفصل. الـ${digits(17)} موقع الباقيين مفتوحين للزيارة من غير ترتيب.`),
+	    )
+	    const meter = make('p', 'atlas-essential-count', `${digits(solvedEssential)} / ${digits(KEY_POSITIONS.length)} أدلة أساسية مثبتة`)
+		copy.append(meter)
+		const actions = make('div', 'atlas-lead-actions')
+		if (nextKey) {
+			const lead = button('', 'atlas-button atlas-primary atlas-lead')
+			lead.dataset.atlas = 'lead'
+			lead.append(make('span', 'atlas-lead-action', keySiteAction(nextKey)), make('span', 'atlas-lead-location', nextKey.name))
+			lead.setAttribute('aria-label', `${keySiteAction(nextKey)}: ${nextKey.name}`)
+			lead.addEventListener('click', () => this.selectPlace(nextKey.id))
+			actions.append(lead)
+		} else if (this.run.canConclude(chapter.id) && !this.chapterClosed(chapter.id)) {
+			const lead = button('', 'atlas-button atlas-primary atlas-lead atlas-review-conclusion')
+			lead.dataset.atlas = 'lead'
+			lead.append(make('span', 'atlas-lead-action', 'راجع قرار الفصل'), make('span', 'atlas-lead-location', 'الأدلة الأساسية جاهزة'))
+			lead.setAttribute('aria-label', 'راجع قرار الفصل')
+			lead.addEventListener('click', () => focusAtlasConclusion(this.siteList))
+			actions.append(lead)
+	    } else if (!this.run.canConclude(chapter.id)) {
+	      copy.append(make('p', 'atlas-muted', 'الأدلة الأساسية اتجمعت؛ راجع قرار الفصل من آخر القائمة.'))
+	    }
+		const explore = button('استكشف باقي الأماكن', 'atlas-button atlas-explore-sites')
+		explore.dataset.atlas = 'explore-sites'
+		explore.setAttribute('aria-label', 'استكشف باقي الأماكن في الفصل الحالي')
+		explore.addEventListener('click', () => focusAtlasSites(this.siteList, () => {
+			this.query = ''
+			this.search.value = ''
+			this.filterMode = 'all'
+			this.renderFilters()
+			this.renderSites()
+		}))
+		actions.append(explore)
+		copy.append(actions)
+	    banner.append(copy)
+	    return banner
+	  }
 
   private renderDetail(): void {
     this.detail.replaceChildren()
@@ -696,19 +719,46 @@ class AtlasOverlay {
 		const section = make('section', 'atlas-outcome')
 		section.dataset.atlas = 'outcome'
 		section.tabIndex = -1
-		section.append(make('span', 'atlas-step', '٠٤ · النتيجة'), make('h3', undefined, 'الأثر اتثبت'), make('p', undefined, location.reason), make('p', 'atlas-outcome-signature', `مرجع مثبت باسم: ${location.name} · ${location.observation}`))
-		const chapter = this.chapter()
-		const next = chapter ? this.nextEssential(chapter) : undefined
-		if (chapter && next) {
-			const nextAction = make('div', 'atlas-next-clue')
-			nextAction.append(make('span', 'atlas-next-clue-copy', 'الخطوة التالية'), make('strong', undefined, next.name))
-			const nextButton = button('الخيط التالي', 'atlas-button atlas-primary')
-			nextButton.dataset.atlas = 'next-essential'
-			nextButton.setAttribute('aria-label', `الخيط التالي: ${next.name}`)
-			nextButton.addEventListener('click', () => this.selectPlace(next.id))
-			nextAction.append(nextButton)
-			section.append(nextAction)
-		}
+			section.append(make('span', 'atlas-step', '٠٤ · النتيجة'), make('h3', undefined, 'الأثر اتثبت'), make('p', undefined, location.reason), make('p', 'atlas-outcome-signature', `مرجع مثبت باسم: ${location.name} · ${location.observation}`))
+			const chapter = this.chapter()
+			const next = chapter ? this.nextEssential(chapter) : undefined
+			if (chapter) {
+				const nextAction = make('div', 'atlas-next-clue')
+				if (next) {
+					const nextCopy = make('span', 'atlas-next-clue-copy')
+					nextCopy.append(make('span', undefined, 'الخطوة التالية'), make('strong', 'atlas-next-essential-action', keySiteAction(next)), make('small', 'atlas-next-essential-location', next.name))
+					const nextButton = button('', 'atlas-button atlas-primary atlas-next-essential')
+					nextButton.dataset.atlas = 'next-essential'
+					nextButton.append(make('span', 'atlas-next-essential-action', keySiteAction(next)), make('span', 'atlas-next-essential-location', next.name))
+					nextButton.setAttribute('aria-label', `${keySiteAction(next)}: ${next.name}`)
+					nextButton.addEventListener('click', () => this.selectPlace(next.id))
+					nextAction.append(nextCopy, nextButton)
+				} else if (this.run.canConclude(chapter.id) && !this.chapterClosed(chapter.id)) {
+					const readyCopy = make('span', 'atlas-next-clue-copy')
+					readyCopy.append(make('span', undefined, 'الخطوة التالية'), make('strong', undefined, 'راجع قرار الفصل'), make('small', undefined, 'الأدلة الأساسية الثلاثة جاهزة'))
+					const reviewButton = button('راجع قرار الفصل', 'atlas-button atlas-primary atlas-review-conclusion')
+					reviewButton.dataset.atlas = 'chapter-conclusion'
+					reviewButton.addEventListener('click', () => focusAtlasConclusion(this.detail))
+					nextAction.append(readyCopy, reviewButton)
+				} else {
+					nextAction.append(make('span', 'atlas-next-clue-copy', this.chapterClosed(chapter.id) ? 'الفصل مكتمل' : 'الأدلة الأساسية مثبتة'))
+				}
+				const explore = button('استكشف باقي الأماكن', 'atlas-button atlas-explore-sites')
+				explore.dataset.atlas = 'explore-sites'
+				explore.setAttribute('aria-label', 'استكشف باقي الأماكن في الفصل الحالي')
+				explore.addEventListener('click', () => {
+					this.navigateBack()
+					requestAnimationFrame(() => focusAtlasSites(this.siteList, () => {
+						this.query = ''
+						this.search.value = ''
+						this.filterMode = 'all'
+						this.renderFilters()
+						this.renderSites()
+					}))
+				})
+				nextAction.append(explore)
+				section.append(nextAction)
+			}
 		return section
 	}
 
