@@ -13,7 +13,6 @@ import './styles/world-visuals.css'
 import './styles/polish-visuals.css'
 import './styles/juice-visuals.css'
 import './styles/clue-details.css'
-import './styles/memory.css'
 import './styles/ux-states.css'
 import './styles/finishing-pass.css'
 import { arabicDigits, cairoStamp, formatClock, nowFromQuery } from './core/clock'
@@ -38,7 +37,7 @@ import { CrashReporter } from './services/crash'
 import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
 import { CaseFileView } from './ui/casefile'
 import { LockerView } from './ui/clueDetails'
-import { MemoryView } from './ui/memoryView'
+import type { MemoryView } from './ui/memoryView'
 import { DialogueView } from './ui/dialogueView'
 import { HelpView } from './ui/helpView'
 import { Hud } from './ui/hud'
@@ -224,17 +223,26 @@ async function boot(): Promise<void> {
   })
 
   let memoryView: MemoryView | undefined
+  let openingArchive = false
   const shell = new Shell({ settings, profiles, audio }, {
     play: id => void beginProfile(profiles.select(id)),
     create: (avatar, mode) => void beginProfile(profiles.create(avatar, mode), 'force'),
     resume: () => resume(),
     quit: () => quit(),
-    memoryCampaign: () => {
-      if (!memoryView) {
+    memoryCampaign: async () => {
+      if (openingArchive) return
+      if (memoryView) { memoryView.show(); return }
+      const from = shell.screen
+      openingArchive = true
+      try {
+        const { MemoryView } = await import('./ui/memoryView')
         memoryView = new MemoryView(storage)
         ui.append(memoryView.el)
-      }
-      memoryView.show()
+        if (shell.screen === from) memoryView.show()
+      } catch {
+        // On a first offline visit the optional archive may not have been cached yet.
+        window.alert(document.documentElement.lang === 'en' ? 'Could not load the archive. Reconnect and try again.' : 'الأرشيف ما اتحمّلش. اتأكد من الاتصال وجرّب تاني.')
+      } finally { openingArchive = false }
     },
     casefile: () => { shell.go('none'); openCaseFile() },
     settings: patch => {

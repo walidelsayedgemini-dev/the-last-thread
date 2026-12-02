@@ -9,7 +9,17 @@ export default defineConfig(({ mode }) => {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT')
   return {
     base: './',
-    plugins: [manusGameTuning()],
+    plugins: [manusGameTuning(), {
+      name: 'offline-runtime-index',
+      apply: 'build',
+      // List optional chunks without requesting them on first paint. An explicit case-pack
+      // download can then include the language, archive and map even before their first use.
+      transformIndexHtml: { order: 'post', handler(_, ctx) {
+        return Object.keys(ctx.bundle ?? {}).filter(file => /\.(js|css)$/.test(file)).map(file => ({
+          tag: 'meta', attrs: { name: 'ltt-offline-runtime', content: `./${file}` }, injectTo: 'head' as const,
+        }))
+      } },
+    }],
     server: {
       host: env.HOST ?? '127.0.0.1', port, strictPort: true,
       allowedHosts: ['.manuspre.computer', '.manus.computer', '.manus-asia.computer', '.manuscomputer.ai', '.manusvm.computer', 'localhost', '127.0.0.1'],
