@@ -16,7 +16,11 @@ describe('boundary stone distance consistency', () => {
     expect(CASE_01.deductions.find(item => item.id === 'd_markers')?.conclusion).toContain(`${BOUNDARY_STONE_SHIFT_TEXT} متر`)
     expect(CHAPTERS.find(item => item.id === 'ch_stone')?.text).toContain(`${BOUNDARY_STONE_SHIFT_TEXT} متر`)
     expect(JOURNAL.find(item => item.id === 'j_book')?.text).toContain(`${BOUNDARY_STONE_SHIFT_TEXT} متر`)
-    expect(TIMELINE.find(item => item.title === 'الحجر بيتزحزح')?.text).toContain(`${BOUNDARY_STONE_SHIFT_TEXT} متر`)
+    // The stone observation proves movement; only surveying the distance proves the numerical shift.
+    const observation = TIMELINE.find(item => item.id === 'tl01_e_boundary_stone')!
+    expect(observation.source).toEqual({ kind: 'evidence', id: 'e_boundary_stone' })
+    expect(observation.text).toContain('مزحزح')
+    expect(observation.text).not.toMatch(/[٠-٩0-9]+\s*متر/)
     expect(REGIONS.find(item => item[0] === 'حوض القطعة ١٥ والساقية')?.[2]).toContain(`${BOUNDARY_STONE_SHIFT_TEXT} متر`)
   })
 

@@ -1,4 +1,5 @@
 import type { Condition } from './types'
+import type { TimelineEntry } from './timeline'
 import { BOUNDARY_STONE_SHIFT_TEXT } from './boundaryStone'
 
 /**
@@ -210,16 +211,16 @@ export const QUEST_JOURNAL: JournalEntry[] = [
 JOURNAL.push(...QUEST_JOURNAL)
 
 /** Night reconstruction: each moment appears once its source evidence is found. */
-export const TIMELINE: { time: string; title: string; text: string; when: Condition }[] = [
-  { time: '١٩٩٨', title: 'شركاء', text: 'محمود وشوقي بيفتحوا مكتب مساحة صغير. الصورة اتصوّرت قدام عمود السواري.', when: { evidence: ['e_old_photo'] } },
-  { time: 'الأربعاء ٦:٤٠ م', title: 'آخر ميكروباص', text: 'محمود بيركب «أبيس – محطة الرمل» لابس المعطف.', when: { evidence: ['e_microbus_ticket'] } },
-  { time: 'بعد المغرب', title: 'العشة', text: 'محمود بيوصل لعم بحر مرعوب، ويستخبّى تحت القلعة.', when: { evidence: ['e_bahr_testimony'] } },
-  { time: '١١:٠٥ م', title: 'فاتورة غريبة', text: 'سيّد سواق شوقي بيطلب فاتورة في قهوة رجب لأول مرة.', when: { evidence: ['e_cafe_bill'] } },
-  { time: 'قرب نص الليل', title: 'مرسيدس عند الكوبري', text: 'اتنين بعتلة وكشاف رايحين ناحية القطعة ١٥.', when: { evidence: ['e_hassan_testimony'] } },
-  { time: 'نص الليل', title: 'الحجر بيتزحزح', text: `الحجر الجنوبي بيتنقل ${BOUNDARY_STONE_SHIFT_TEXT} متر شرقاً. أثر جزمة جلد وعجلات تقيلة.`, when: { evidence: ['e_boundary_stone'] } },
-  { time: 'ليلة الماتش', title: 'الصورة اللي في الخلفية', text: 'شوقي بنفسه بيكلّم سيّد قدام المرسيدس.', when: { evidence: ['e_match_night_photo'] } },
-  { time: 'بعد نص الليل', title: 'صندوق الموقع', text: 'شوقي بيرمي ورقة ممزقة عند عمود السواري.', when: { evidence: ['e_fathy_testimony'] } },
-  { time: 'بعد يومين', title: 'تاريخ العقد', text: 'العقد المزوّر متأرّخ بعد اختفاء محمود بيومين.', when: { evidence: ['e_forged_contract'] } },
+export const TIMELINE: TimelineEntry[] = [
+  { id: 'tl01_e_old_photo', time: '١٩٩٨', title: 'شركاء', text: 'محمود وشوقي ظاهرين قدام عمود السواري. على ضهر الصورة: «شركاء – ١٩٩٨».', when: { evidence: ['e_old_photo'] }, source: { kind: 'evidence', id: 'e_old_photo' } },
+  { id: 'tl01_e_microbus_ticket', time: 'الأربعاء ٦:٤٠ م', title: 'آخر ميكروباص', text: 'محمود بيركب «أبيس – محطة الرمل» لابس المعطف.', when: { evidence: ['e_microbus_ticket'] }, source: { kind: 'evidence', id: 'e_microbus_ticket' } },
+  { id: 'tl01_e_bahr_testimony', time: 'وقت اللجوء للعشة', title: 'العشة', text: 'محمود بيوصل لعم بحر مرعوب، ويستخبّى تحت القلعة.', when: { evidence: ['e_bahr_testimony'] }, source: { kind: 'evidence', id: 'e_bahr_testimony' } },
+  { id: 'tl01_e_cafe_bill', time: '١١:٠٥ م', title: 'فاتورة غريبة', text: 'دفتر رجب مسجّل حساب باسم سيّد سواق شوقي الساعة ١١:٠٥ م.', when: { evidence: ['e_cafe_bill'] }, source: { kind: 'evidence', id: 'e_cafe_bill' } },
+  { id: 'tl01_e_hassan_testimony', time: 'قرب نص الليل', title: 'مرسيدس عند الكوبري', text: 'عم حسن شاف مرسيدس سودا عند الكوبري واتنين معاهم عتلة، وعرف صوت سيّد.', when: { evidence: ['e_hassan_testimony'] }, source: { kind: 'evidence', id: 'e_hassan_testimony' } },
+  { id: 'tl01_e_boundary_stone', time: 'وقت مش محدد', title: 'أثر تحريك الحجر', text: 'الحجر الجنوبي مزحزح وتربته طازة. فيه أثر جزمة جلد وعجلات عربية تقيلة.', when: { evidence: ['e_boundary_stone'] }, source: { kind: 'evidence', id: 'e_boundary_stone' } },
+  { id: 'tl01_e_match_night_photo', time: 'ليلة الماتش', title: 'الصورة اللي في الخلفية', text: 'شوقي بنفسه بيكلّم سيّد قدام المرسيدس.', when: { evidence: ['e_match_night_photo'] }, source: { kind: 'evidence', id: 'e_match_night_photo' } },
+  { id: 'tl01_e_fathy_testimony', time: 'بعد نص الليل', title: 'صندوق الموقع', text: 'شوقي بيرمي ورقة ممزقة عند عمود السواري.', when: { evidence: ['e_fathy_testimony'] }, source: { kind: 'evidence', id: 'e_fathy_testimony' } },
+  { id: 'tl01_e_forged_contract', time: 'بعد يومين', title: 'تاريخ العقد', text: 'العقد المزوّر متأرّخ بعد اختفاء محمود بيومين.', when: { evidence: ['e_forged_contract'] }, source: { kind: 'evidence', id: 'e_forged_contract' } },
 ]
 
 /** Facts the player has established about each suspect (no conclusion is drawn for them). */

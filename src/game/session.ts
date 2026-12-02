@@ -10,6 +10,7 @@ import { PLACES } from '../data/places'
 import type { CharacterId, CharacterProfile, EvidenceId, Hotspot, PlaceId } from '../data/types'
 import type { EventsDb } from '../services/eventsDb'
 import type { Hint, HintService } from '../services/hints'
+import { cleanHintCases, type HintProgress } from '../services/hintHistory'
 import { newProgressStats, type Profile, type ProfileService, type Progress } from '../services/profiles'
 
 export type SessionDeps = { events: EventsDb; profiles: ProfileService; hints: HintService; now: () => number; onSave?: (status: 'saved' | 'error') => void }
@@ -21,10 +22,12 @@ function emptyCaseSnapshot() {
 
 export class Session {
   readonly clock: GameClock
-  readonly progress: Progress
+  readonly progress: Progress & HintProgress
   state: CaseState
   engine: CaseEngine
   private listeners = new Set<Listener>()
+  private hintRun = 0
+  private hintPending = false
 
   constructor(readonly profile: Profile, private readonly deps: SessionDeps) {
     this.progress = structuredClone(profile.progress)
@@ -35,6 +38,8 @@ export class Session {
     this.progress.caseStats[this.progress.caseId] ??= this.progress.stats ?? newProgressStats()
     this.progress.replayCases ??= {}
     this.progress.replayCaseStats ??= {}
+    this.progress.caseHintHistory = cleanHintCases(this.progress.caseHintHistory)
+    this.progress.replayHintHistory = cleanHintCases(this.progress.replayHintHistory)
     this.progress.activeRun = this.progress.activeRun === 'replay' && this.progress.replayCases[this.progress.caseId] ? 'replay' : 'main'
     if (this.progress.activeRun === 'replay' && !this.progress.mainRun) {
       this.progress.mainRun = {
@@ -60,6 +65,7 @@ export class Session {
     this.state = CaseState.from(snapshot)
     this.engine = new CaseEngine(file, this.state, () => this.gateContext())
     this.clock.setEvidenceCount(this.state.evidence.size)
+    this.restoreHints()
   }
 
   get mode() { return this.progress.mode }
@@ -143,7 +149,7 @@ export class Session {
     this.progress.caseStats[id] = this.progress.stats
     this.state = CaseState.from(snapshot)
     this.engine = new CaseEngine(target, this.state, () => this.gateContext())
-    this.deps.hints.reset()
+    this.restoreHints()
     this.clock.setEvidenceCount(this.state.evidence.size)
     this.save()
     return true
@@ -169,6 +175,7 @@ export class Session {
     const snapshot = emptyCaseSnapshot()
     this.progress.replayCases[this.caseId] = snapshot
     this.progress.replayCaseStats[this.caseId] = newProgressStats()
+    delete this.progress.replayHintHistory?.[this.caseId]
     this.progress.stats = this.progress.replayCaseStats[this.caseId]
     this.clock.restore(0)
     this.clock.restorePenalty(0)
@@ -176,7 +183,7 @@ export class Session {
     this.progress.penaltyMs = 0
     this.state = CaseState.from(snapshot)
     this.engine = new CaseEngine(getCase(this.caseId), this.state, () => this.gateContext())
-    this.deps.hints.reset()
+    this.restoreHints()
     this.clock.setEvidenceCount(0)
     this.save()
     return true
@@ -264,18 +271,41 @@ export class Session {
   hintCost(tier: 1 | 2 | 3): number { return tier === 1 ? 1 : tier === 2 ? 3 : 6 }
   nextHintCost(): number {
     const o = this.engine.currentObjective()
-    return this.hintCost(this.deps.hints.nextTier(o?.id ?? ''))
+    if (!o || this.deps.hints.snapshot().received[o.id]?.tier === 3) return 0
+    return this.hintCost(this.deps.hints.nextTier(o.id))
   }
-  async hint(): Promise<Hint | { wait: number } | undefined> {
+  /** Free local reread: never calls a provider, mutates counters, or starts a cooldown. */
+  lastHint(): Hint | undefined { return this.deps.hints.lastHint() }
+  hintCooldownLeft(): number { return this.deps.hints.cooldownLeft() }
+
+  private restoreHints(): void {
+    this.hintRun++
+    this.hintPending = false
+    const histories = this.isReplay ? this.progress.replayHintHistory : this.progress.caseHintHistory
+    this.deps.hints.restore(histories?.[this.caseId])
+  }
+
+  /** Optional quote protects the confirmed fee; the no-argument legacy API is unchanged. */
+  async hint(confirmedCost?: number): Promise<Hint | { wait: number } | undefined> {
     const o = this.engine.currentObjective()
     if (!o) return undefined
-    const r = await this.deps.hints.request({ objectiveId: o.id, objectiveTitle: o.title, objectiveDetail: o.detail, evidenceTitles: [...this.state.evidence.keys()].map(id => this.engine.evidenceInfo(id).title) })
-    if ('text' in r) {
-      this.progress.stats.hints++
-      this.progress.stats.hintTiers ??= {}
-      this.progress.stats.hintTiers[r.tier] = (this.progress.stats.hintTiers[r.tier] ?? 0) + 1
+    if (confirmedCost !== undefined && confirmedCost !== this.nextHintCost()) return undefined
+    if (this.hintPending) return { wait: Math.max(1, this.hintCooldownLeft()) }
+    const run = this.hintRun
+    this.hintPending = true
+    try {
+      const r = await this.deps.hints.request({ objectiveId: o.id, objectiveTitle: o.title, objectiveDetail: o.detail, evidenceTitles: [...this.state.evidence.keys()].map(id => this.engine.evidenceInfo(id).title) })
+      if (run !== this.hintRun || this.deps.profiles.active?.id !== this.profile.id) return undefined
+      if ('text' in r && !r.reused) {
+        this.progress.stats.hints++
+        this.progress.stats.hintTiers ??= {}
+        this.progress.stats.hintTiers[r.tier] = (this.progress.stats.hintTiers[r.tier] ?? 0) + 1
+        this.save()
+      }
+      return r
+    } finally {
+      if (run === this.hintRun) this.hintPending = false
     }
-    return r
   }
 
   gradeReport(): GradeResult {
@@ -291,6 +321,8 @@ export class Session {
   }
   save(): void {
     const snapshot = this.state.snapshot()
+    const histories = this.isReplay ? this.progress.replayHintHistory! : this.progress.caseHintHistory!
+    histories[this.caseId] = this.deps.hints.snapshot()
     if (this.isReplay) {
       this.progress.replayCases ??= {}
       this.progress.replayCaseStats ??= {}

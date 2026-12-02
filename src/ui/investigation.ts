@@ -9,6 +9,8 @@ import { applyAreaTheme } from './worldFx'
 import { applyWorldTime } from './extras'
 import type { RealMap as RealMapInstance } from './realMap'
 import '../styles/first-evidence.css'
+import { DestinationTickets, MICROBUS_STOPS, ticketLeg, type DestinationTicket } from './destinationTicket'
+import '../styles/destination-ticket.css'
 
 export type InvestigationTab = 'scene' | 'map'
 export type InvestigationDeps = {
@@ -35,7 +37,7 @@ const KIND_LABEL: Record<Hotspot['kind'], string> = {
   inspect: 'افحص', photo: 'صوّر', travel: 'سافر', rest: 'استريّح',
 }
 const KIND_ICON: Record<Hotspot['kind'], string> = { inspect: '⌕', photo: '◉', travel: '⇢', rest: '☾' }
-const STOPS: Record<Place['district'], PlaceId> = { abis: 'abis_stop', city: 'raml_stop' }
+const STOPS = MICROBUS_STOPS
 const DISTRICT_NAME: Record<Place['district'], string> = { abis: 'أبيس • عزبة ١٥', city: 'الإسكندرية' }
 const WIDE = '(min-width: 1100px)'
 
@@ -65,6 +67,7 @@ export class InvestigationView {
   private destination?: HTMLDialogElement
   private firstEvidence?: HTMLDialogElement
   private finishFirstEvidence?: (restoreFocus?: boolean) => void
+  private readonly tickets = new DestinationTickets()
 
   constructor(private readonly d: InvestigationDeps) {
     this.el = h('main', { class: 'investigation', hidden: true, 'aria-label': 'واجهة التحقيق' })
@@ -78,6 +81,24 @@ export class InvestigationView {
 
   get currentTab(): InvestigationTab {
     return this.tab
+  }
+
+  /** Optional destination, independent of the case engine's current objective. */
+  get pinnedDestination(): DestinationTicket | undefined { return this.tickets.current }
+
+  pinDestination(id: PlaceId): void {
+    if (!this.session || !PLACES[id]) return
+    this.tickets.bind(this.session, this.session.engine)
+    this.tickets.pin(this.placeId, id)
+    this.destination?.close()
+    this.render()
+    this.el.querySelector<HTMLElement>('[data-ticket-action="next"]:not(:disabled), [data-ticket-action="replace"]')?.focus({ preventScroll: true })
+  }
+
+  cancelDestination(): void {
+    this.tickets.cancel()
+    this.render()
+    this.el.querySelector<HTMLElement>('.inv-nav-btn.active, .inv-nav-btn')?.focus({ preventScroll: true })
   }
 
   /** Current scene photograph (used as the dialogue backdrop). */
@@ -108,6 +129,8 @@ export class InvestigationView {
 
   show(session: Session, placeId: PlaceId): void {
     this.session = session
+    this.tickets.bind(session, session.engine)
+    this.tickets.reach(placeId)
     this.placeId = placeId
     this.visit++
     this.tab = 'scene'
@@ -242,6 +265,7 @@ export class InvestigationView {
     const next = PLACES[placeId]
     if (!next || !this.session) return
     this.placeId = placeId
+    this.tickets.reach(placeId)
     this.visit++
     this.tab = 'scene'
     this.d.audio.play('travel')
@@ -255,6 +279,7 @@ export class InvestigationView {
     const here = PLACES[this.placeId]
     if (!this.session || !next || next.district !== here.district) return
     this.tab = 'scene'
+    this.tickets.reach(placeId)
     if (placeId !== this.placeId) {
       this.placeId = placeId
       this.d.audio.play('travel')
@@ -276,6 +301,10 @@ export class InvestigationView {
     this.pendingRefresh = 0
     const s = this.session
     if (!s) return
+    this.tickets.bind(s, s.engine)
+    this.tickets.reach(this.placeId)
+    const focusedTicketAction = document.activeElement instanceof HTMLElement && this.el.contains(document.activeElement)
+      ? document.activeElement.getAttribute('data-ticket-action') : null
     if (this.tab === 'map' && this.mapKind === 'real' && !this.canLoadRealMap()) this.mapKind = 'drawn'
     const place = PLACES[this.placeId]
     this.el.dataset.place = place.id
@@ -290,13 +319,15 @@ export class InvestigationView {
     setChildren(this.el,
       this.header(s, place),
       h('div', { class: 'inv-body' },
-        h('section', { class: `inv-stage${entering ? ' entering' : ''}`, 'aria-live': 'polite', tabindex: '-1' },
-          ...(this.tab === 'scene' ? this.scene(s, place) : [this.mapPage(s, place)])),
+        h('div', { class: 'inv-journey-stage' }, this.ticketPanel(s),
+          h('section', { class: `inv-stage${entering ? ' entering' : ''}`, 'aria-live': 'polite', tabindex: '-1' },
+            ...(this.tab === 'scene' ? this.scene(s, place) : [this.mapPage(s, place)]))),
         this.drawer(s, place)),
       this.mobileNav(s),
     )
     if (this.tab === 'scene') this.layoutPins()
     else if (this.mapKind === 'real') this.loadRealMap()
+    if (focusedTicketAction) this.el.querySelector<HTMLElement>(`[data-ticket-action="${focusedTicketAction}"]`)?.focus({ preventScroll: true })
   }
   /**
    * Pins are authored as percentages of the 16:9 photograph, but the photo is cropped with
@@ -510,6 +541,55 @@ export class InvestigationView {
   }
 
   // ---- Map ---------------------------------------------------------------------------------------------------------
+  /** Recompute authorization at click time, not from a stale popup / ticket closure. */
+  advanceDestination(): void {
+    const s = this.session
+    const ticket = this.tickets.current
+    if (!s || !ticket || this.el.hidden) return
+    this.tickets.bind(s, s.engine)
+    if (!this.tickets.current) { this.render(); return }
+    const leg = ticketLeg(ticket, this.placeId, s.engine.activeHotspots())
+    if (leg.kind === 'direct' || leg.kind === 'stop') this.selectPlace(leg.to)
+    else if (leg.kind === 'board' && s.engine.hotspotAvailable(leg.hotspot)) this.d.onHotspot(leg.hotspot)
+    else this.render()
+  }
+
+  private ticketPanel(s: Session): HTMLElement | false {
+    const ticket = this.tickets.current
+    if (!ticket) return false
+    const leg = ticketLeg(ticket, this.placeId, s.engine.activeHotspots())
+    const stop = PLACES[STOPS[PLACES[this.placeId].district]]
+    const destination = PLACES[ticket.to]
+    let next = `كمّل لـ${destination.short}`
+    let detail = `الخطوة الجاية: ${destination.name} · في منطقتك، تقدر تروح مباشرة.`
+    if (leg.kind === 'stop') {
+      next = 'روح الموقف'
+      detail = `الخطوة الجاية: ${stop.name} ← ميكروباص لـ${PLACES[leg.arrival].name} ← ${destination.name}.`
+      if (!leg.available) detail += ' السفر مش متاح دلوقتي في القضية؛ تقدر تروح الموقف وتكمّل التحقيق لحد ما يبقى متاح.'
+    } else if (leg.kind === 'board') {
+      next = 'اركب الميكروباص'
+      detail = `إنت في ${stop.name}. اركب لـ${PLACES[leg.to].name}؛ وبعد النزول كمّل لـ${destination.name}.`
+    } else if (leg.kind === 'unavailable') {
+      next = 'السفر مش متاح دلوقتي'
+      detail = `إنت في ${stop.name}. الميكروباص لـ${PLACES[leg.to].name} لسه مش متاح في القضية. كمّل التحقيق وارجع؛ التذكرة محفوظة، ومفيش انتقال مباشر.`
+    }
+    return h('section', { class: 'destination-ticket', dir: 'rtl', 'data-destination-ticket': ticket.to,
+      'data-ticket-leg': leg.kind, 'aria-labelledby': 'destination-ticket-title' },
+      h('div', { class: 'destination-ticket-copy' },
+        h('small', { id: 'destination-ticket-title' }, 'تذكرة مشوار · وجهة اختيارية'),
+        h('b', null, `من: ${PLACES[ticket.from].short} · إلى: ${destination.name}`),
+        h('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, detail),
+        h('small', { class: 'destination-ticket-objective' }, 'التذكرة مش بتغيّر هدف التحقيق.')),
+      h('div', { class: 'destination-ticket-actions' },
+        h('button', { type: 'button', class: 'destination-ticket-next', 'data-ticket-action': 'next',
+          disabled: leg.kind === 'unavailable', onclick: () => this.advanceDestination() }, next),
+        h('button', { type: 'button', 'data-ticket-action': 'replace', onclick: () => {
+          this.setTab('map')
+          this.el.querySelector<HTMLElement>('.inv-map-switch button')?.focus({ preventScroll: true })
+        } }, 'اختار وجهة تانية'),
+        h('button', { type: 'button', 'data-ticket-action': 'cancel', onclick: () => this.cancelDestination() }, 'إلغاء التذكرة')))
+  }
+
   private mapPage(s: Session, place: Place): HTMLElement {
     const districtPlaces = PLACE_LIST.filter(p => p.district === place.district)
     const remotePlaces = PLACE_LIST.filter(p => p.district !== place.district)
@@ -519,7 +599,8 @@ export class InvestigationView {
     return h('div', { class: 'inv-map' },
       h('div', { class: 'inv-map-head' },
         h('h2', null, place.district === 'abis' ? 'خريطة أبيس' : 'خريطة الإسكندرية'),
-        h('p', null, 'أنت هنا مميّز بالذهبي. الأماكن في منطقتك متاحة مباشرة؛ المناطق التانية تحتاج السفر من موقف الميكروباص.')),
+        h('p', null, 'أنت هنا مميّز بالذهبي. الأماكن في منطقتك متاحة مباشرة؛ المناطق التانية تحتاج السفر من موقف الميكروباص.'),
+        goal && h('p', { class: 'inv-map-objective' }, `هدف التحقيق: ${PLACES[goal].name} · مستقل عن تذكرة المشوار.`)),
       h('div', { class: 'inv-map-legend', 'aria-label': 'دليل حالات الوجهات' },
         h('span', { class: 'here' }, '● أنت هنا'),
         h('span', { class: 'available' }, '● متاح في منطقتك'),
@@ -527,7 +608,7 @@ export class InvestigationView {
       h('div', { class: 'inv-map-switch', role: 'group', 'aria-label': 'نوع الخريطة' },
         h('button', { class: this.mapKind === 'real' ? 'on' : '', type: 'button', onclick: () => { this.realMap?.retryTiles(); this.mapKind = 'real'; this.render() } }, 'خريطة حقيقية'),
         h('button', { class: this.mapKind === 'drawn' ? 'on' : '', type: 'button', onclick: () => { this.mapKind = 'drawn'; this.render() } }, 'خريطة مرسومة')),
-      this.mapKind === 'real' && this.realMap ? this.realMap.show(place.id, s.clock.hour, goal) : this.mapSvg(districtPlaces, place, goal),
+      this.mapKind === 'real' && this.realMap ? this.realMap.show(place.id, s.clock.hour, goal, this.tickets.current?.to) : this.mapSvg(districtPlaces, place, goal),
       h('div', { class: 'inv-map-list' }, districtPlaces.map(p => {
         const here = p.id === place.id
         const isGoal = p.id === goal
@@ -540,14 +621,15 @@ export class InvestigationView {
         h('img', { src: sceneUrl(p.id, s.clock.hour), srcset: sceneSrcSet(p.id, s.clock.hour), sizes: '220px', alt: '', loading: 'lazy', decoding: 'async' }),
         h('span', null, h('b', null, p.name), h('small', null, here ? 'أنت هنا' : isGoal ? 'الخطوة الجاية · متاح' : 'متاح في منطقتك')))
       })),
-      h('details', { class: 'inv-map-remote', open: remoteGoal },
+      h('details', { class: 'inv-map-remote', open: remoteGoal || (!!this.tickets.current && PLACES[this.tickets.current.to].district !== place.district) },
         h('summary', null, `وجهات خارج المنطقة الحالية · ${remotePlaces.length}`),
         h('p', null, `الوصول إليها يحتاج الذهاب إلى ${transferStop.name} ثم استخدام علامة السفر.`,
           ' مش مقفولة من التحقيق؛ هي فقط خارج نطاق تنقلك الحالي.'),
         h('div', { class: 'inv-map-remote-list' }, remotePlaces.map(p =>
-          h('article', { class: 'inv-map-remote-card', 'aria-label': `${p.name}: خارج المنطقة الحالية` },
+          h('button', { type: 'button', class: 'inv-map-remote-card', 'data-destination-preview': p.id,
+            'aria-label': `${p.name}: خارج المنطقة الحالية، اختار وجهة`, onclick: () => this.previewPlace(p.id) },
             h('b', null, p.name), h('small', null, `${p.district === 'city' ? 'الإسكندرية' : 'أبيس'} · غير متاحة مباشرة`),
-            h('span', null, `سبب عدم الإتاحة: تحتاج للسفر من ${transferStop.short}.`))))))
+            h('span', null, `تحتاج للسفر من ${transferStop.short}. اختار وجهة وثبّت تذكرة.`))))))
   }
 
   private canLoadRealMap(): boolean {
@@ -567,7 +649,8 @@ export class InvestigationView {
       }
       this.realMap = new RealMap({
         onSelect: id => this.selectPlace(id),
-        onFar: id => this.d.onFarPlace?.(id),
+        onFar: id => this.pinDestination(id),
+        onPin: id => this.pinDestination(id),
         onUnavailable: () => this.useDrawnMap(),
       })
       if (!this.el.hidden && this.tab === 'map' && this.mapKind === 'real') this.render()
@@ -583,19 +666,25 @@ export class InvestigationView {
   private previewPlace(id: PlaceId): void {
     const session = this.session
     const place = PLACES[id]
-    if (this.destinationOpen || !session || place.district !== PLACES[this.placeId].district) return
+    if (this.destinationOpen || !session) return
     const here = id === this.placeId
-    const dialog = h('dialog', { class: 'inv-destination', 'aria-labelledby': 'inv-destination-name' },
+    const same = place.district === PLACES[this.placeId].district
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const dialog = h('dialog', { class: 'inv-destination', dir: 'rtl', 'data-destination-preview': id, 'aria-labelledby': 'inv-destination-name' },
       h('img', { src: sceneUrl(id, session.clock.hour), srcset: sceneSrcSet(id, session.clock.hour), sizes: '420px', alt: '' }),
       h('div', { class: 'inv-destination-copy' },
         h('small', null, here ? 'إنت هنا' : 'الوجهة المختارة'),
         h('h3', { id: 'inv-destination-name' }, place.name),
+        !same && h('p', null, `الوصول عن طريق ${PLACES[STOPS[PLACES[this.placeId].district]].name}، مش انتقال مباشر. السفر حسب المتاح في القضية.`),
         h('div', { class: 'inv-destination-actions' },
-          h('button', { class: 'btn ghost', onclick: () => dialog.close() }, 'رجوع للخريطة'),
-          h('button', { class: 'btn primary', onclick: () => { dialog.close(); this.selectPlace(id) } }, here ? 'ارجع للمشهد' : 'روح المكان'))))
+          h('button', { class: 'btn ghost', type: 'button', onclick: () => dialog.close() }, 'رجوع للخريطة'),
+          same && h('button', { class: 'btn primary', type: 'button', onclick: () => { dialog.close(); this.selectPlace(id) } }, here ? 'ارجع للمشهد' : 'روح المكان'),
+          !here && h('button', { class: 'btn primary', type: 'button', 'data-pin-destination': id,
+            onclick: () => this.pinDestination(id) }, this.tickets.current ? 'بدّل التذكرة للوجهة دي' : 'ثبّت تذكرة للوجهة دي'))))
     dialog.addEventListener('close', () => {
       if (this.destination === dialog) this.destination = undefined
       dialog.remove()
+      if (previous?.isConnected && !this.el.hidden) previous.focus({ preventScroll: true })
     }, { once: true })
     this.destination = dialog
     this.el.after(dialog)
@@ -683,11 +772,13 @@ export class InvestigationView {
       placement.set(p.id, pick)
     }
     for (const p of places) {
-      const cls = `inv-map-pin${p.id === current.id ? ' current' : ''}${p.id === goal ? ' goal' : ''}`
+      const pinned = p.id === this.tickets.current?.to
+      const cls = `inv-map-pin${p.id === current.id ? ' current' : ''}${p.id === goal ? ' goal' : ''}${pinned ? ' ticket' : ''}`
       const g = svg('g', { class: cls, transform: `translate(${px(p.pos.x)} ${py(p.pos.z)})`, tabindex: '0', role: 'button',
-        'aria-current': p.id === current.id ? 'location' : 'false', 'aria-label': p.id === goal ? `${p.name}، الخطوة الجاية` : p.name })
+        'aria-current': p.id === current.id ? 'location' : 'false', 'aria-label': `${p.name}${p.id === goal ? '، الخطوة الجاية' : ''}${pinned ? '، وجهة التذكرة' : ''}` })
       // Generous invisible hit area: the visible dot is small on phones once the SVG scales down.
       g.append(svg('circle', { r: places.length > 10 ? 26 : 42, class: 'pin-hit' }))
+      if (pinned) g.append(svg('circle', { r: 24, class: 'pin-ticket' }))
       if (p.id === goal) g.append(svg('circle', { r: 19, class: 'pin-goal' }))
       g.append(svg('circle', { r: p.id === current.id ? 12 : 9, class: 'pin-halo' }))
       g.append(svg('circle', { r: p.id === current.id ? 5 : 4, class: 'pin-dot' }))

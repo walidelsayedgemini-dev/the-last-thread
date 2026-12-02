@@ -130,8 +130,92 @@
 #ui > .casefile .journal-page p { margin: 0; font-size: .98rem; line-height: 2; color: #2a1f18; }
 #ui > .casefile .journal-page.fresh { box-shadow: 0 0 0 2px #ef707899, 0 6px 22px #ef707833; animation: note-in .5s ease-out; }
 
-/* Ending: scenes appear one after another */
-.page.ending .end-line, .page.ending .epilogue { opacity: 0; animation: end-reveal .9s ease-out forwards; animation-delay: var(--d, 0s); }
+/* Ending uses one scroll surface. Actions stay in normal flow, never over the story. */
+.shell[data-screen='ending'] {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+  scroll-padding-block: 18px;
+}
+.shell[data-screen='ending'] .page.ending {
+  max-height: none;
+  overflow: visible;
+  margin: 0 auto;
+  padding: clamp(18px, 3vw, 30px);
+}
+.page.ending .ending-next {
+  position: relative;
+  padding: clamp(16px, 2.5vw, 22px);
+  border: 1px solid #b49b6b80;
+  border-inline-start: 4px solid var(--gold);
+  border-radius: 4px;
+  background: linear-gradient(135deg, #2d241b, #181512 70%);
+  box-shadow: 0 10px 24px #0004;
+  scroll-margin-block: 18px;
+}
+.page.ending .ending-next-heading { display: flex; align-items: center; gap: 12px; }
+.page.ending .ending-next-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border: 1px solid #b49b6b80;
+  border-radius: 50%;
+  color: #f5d89e;
+  background: #c9aa7814;
+}
+.page.ending .ending-next-heading small { color: #cbbb9d; font-size: .78rem; }
+.page.ending .ending-next h3 { margin: 2px 0 0; color: #f4e5cb; font-family: var(--display); font-size: 1.3rem; }
+.page.ending .ending-next-note { margin: 12px 0 16px; color: #d9ccbb; font-size: .9rem; line-height: 1.8; }
+.page.ending .ending-next-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.page.ending .ending-next-grid > :only-child { grid-column: 1 / -1; }
+.page.ending .ending-next-grid .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 100px;
+  padding: 14px 16px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 3px;
+}
+.page.ending .ending-next-grid .btn b { font-size: 1.05rem; }
+.page.ending .ending-next-grid .btn span { font-size: .8rem; line-height: 1.8; font-weight: 400; color: #d8cdbc; }
+.page.ending .ending-next-grid .primary { background: linear-gradient(115deg, #741e27, #9b2833); border-color: #e2707070; color: #fff5e7; }
+.page.ending .ending-next-grid .primary span { color: #f9e6db; }
+.page.ending .ending-next-grid .primary:hover { background: #a52b36; border-color: #f49a87; }
+.page.ending .ending-reading-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; }
+.page.ending :is(.ending-reading-links button, .ending-back-actions) {
+  min-height: 44px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: #ebcf98;
+  font: inherit;
+  font-size: .87rem;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  cursor: pointer;
+}
+.page.ending .ending-options { margin-top: 8px; border-top: 1px solid #ccb48b35; }
+.page.ending .ending-options summary { min-height: 44px; padding: 12px 2px; color: #e6d8c4; cursor: pointer; font-weight: 700; }
+.page.ending .ending-options summary span { display: inline-block; margin-inline-start: 12px; color: #beb2a1; font-size: .76rem; font-weight: 400; }
+.page.ending .ending-options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-block: 6px 2px; }
+.page.ending .ending-options-grid .btn { min-height: 44px; width: 100%; white-space: normal; }
+.page.ending .ending-replay-option { grid-column: 1 / -1; padding-top: 10px; border-top: 1px dashed #ccb48b35; }
+.page.ending .ending-replay-option .btn { width: auto; }
+.page.ending .ending-replay-option p { margin: 6px 0 0; color: #cbbb9d; font-size: .8rem; line-height: 1.8; }
+.page.ending :is(button, summary, [tabindex='-1']):focus-visible { outline: 3px solid #ffdc90; outline-offset: 4px; }
+.page.ending :is(.epilogue, .ending-report-section) { scroll-margin-block: 22px; }
+.page.ending .ending-report-section > h3 { margin-block: 24px 12px; font-family: var(--display); color: var(--gold); font-size: 1.15rem; }
+.page.ending .ending-back-actions { margin-top: 18px; }
+/* The story and report are readable immediately, including controls in the epilogue. */
+.page.ending .end-line, .page.ending .epilogue { opacity: 1; animation: none; }
 .page.ending .epilogue {
   margin: 14px 0;
   padding: 12px 16px;
@@ -146,8 +230,28 @@
   box-shadow: 0 0 0 1px #ef707822;
 }
 .page.ending .epilogue.hook h3 { color: var(--red-hot); }
-.page.ending .report, .page.ending .row.end { opacity: 0; animation: end-reveal .8s ease-out 5.2s forwards; }
-@keyframes end-reveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.page.ending .report, .page.ending .row.end { opacity: 1; animation: none; }
+
+@media (max-width: 560px) {
+  .shell[data-screen='ending'] { padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
+  .shell[data-screen='ending'] .page.ending { padding: 18px 12px; }
+  .page.ending .ending-next { padding: 14px 12px; }
+  .page.ending .ending-next-grid, .page.ending .ending-options-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .page.ending .ending-next-grid .btn { min-height: 82px; padding: 12px; }
+  .page.ending .ending-options summary span { display: block; margin: 4px 0 0; }
+  .page.ending .ending-replay-option .btn { width: 100%; }
+}
+@media (max-height: 500px) {
+  .shell[data-screen='ending'] .page.ending { padding-block: 12px; }
+  .page.ending .ending-next-note { margin-block: 8px; }
+  .page.ending .ending-next-grid .btn { min-height: 72px; }
+}
+body.high-contrast .page.ending .ending-next { background: #080808; border-color: #fff; }
+body.high-contrast .page.ending .ending-next :is(small, p, span) { color: #fff; }
+@media (forced-colors: active) {
+  .page.ending .ending-next { border: 1px solid CanvasText; }
+  .page.ending :is(button, summary, [tabindex='-1']):focus-visible { outline-color: Highlight; }
+}
 
 @media (max-width: 720px) {
   #ui > .casefile .journal { grid-template-columns: minmax(0, 1fr); }

@@ -1,7 +1,8 @@
 import type { Condition } from './types'
 import type { Chapter, JournalEntry } from './story'
 
-export type TimelineEntry = { time: string; title: string; text: string; when: Condition }
+import type { TimelineEntry } from './timeline'
+export type { TimelineEntry } from './timeline'
 export type SuspectNote = { suspect: string; label: 'دافع' | 'فرصة' | 'حجة غياب' | 'ملاحظة'; text: string; when: Condition }
 export type CaseStory = {
   chapters: Chapter[]
@@ -47,13 +48,13 @@ export const CASE02_STORY: CaseStory = {
       text: 'أدهم كان الشريك التالت اللي ورا العدسة سنة ١٩٩٨. شوقي زيّف، وفريد غطّى الأرقام، وأدهم حوّل المعرفة القديمة لفلوس وتسليم. الصورة رجعت كاملة، بس في طرفها خريطة تانية.' },
   ],
   timeline: [
-    { time: '١٩٩٨', title: 'صورة الشراكة', text: 'محمود وشوقي ظاهرين؛ شريط النيجاتيف يثبت إن شخصاً ثالثاً كان ورا العدسة.', when: { evidence: ['e02_black_envelope'] } },
-    { time: 'قبل الفجر', title: 'خط البحر', text: 'تسجيل نبيل والخريطة المحروقة يحددان رحلة الحقيبة من أبيس إلى السور.', when: { deductions: ['d02_route'] } },
-    { time: 'بعد القبض على شوقي', title: 'الدفعات استمرت', text: 'الإيصال الأحمر يقسم المبلغ على ثلاث دفعات صغيرة باسم مختصر.', when: { evidence: ['e02_red_receipt'] } },
-    { time: 'ليلة التسليم', title: 'الختم اتقلب', text: 'صفحة الأرشيف اتبدلت، وبطاقة المخزن تربط التوقيع بمخزن ٧.', when: { deductions: ['d02_forgery'] } },
-    { time: '٣:١٧ فجراً', title: 'الاسم في اللاسلكي', text: 'نادية حفظت النداء: أدهم، ثم مخزن سبعة.', when: { evidence: ['e02_radio_log'] } },
-    { time: 'عند السور', title: 'الكتف الثالث', text: 'الرسالة والصورة والتسجيل تعرّف الشخص اللي اتشال من صورة ١٩٩٨.', when: { deductions: ['d02_betrayal'] } },
-    { time: 'بعد المواجهة', title: 'دفتر الأسماء', text: 'أدهم يقر بدوره عند السور ويسلّم الدفتر اللي كان فريد بيغطي أثره.', when: { flags: ['case02_final_confronted'] } },
+    { id: 'tl02_e02_black_envelope', time: '١٩٩٨', title: 'صورة الشراكة', text: 'شريط النيجاتيف فيه كتف تالت، وعند طرفه علامة نحاس مثلثة ناقص منها ركن.', when: { evidence: ['e02_black_envelope'] }, source: { kind: 'evidence', id: 'e02_black_envelope' } },
+    { id: 'tl02_d02_route', time: 'قبل الفجر', title: 'خط البحر', text: 'الربط اللي عملته بيحط رحلة الحقيبة على طريق البحر قبل الفجر.', when: { deductions: ['d02_route'] }, source: { kind: 'deduction', id: 'd02_route' } },
+    { id: 'tl02_e02_red_receipt', time: 'بعد القبض على شوقي', title: 'الدفعات استمرت', text: 'الإيصال الأحمر يقسم المبلغ على ثلاث دفعات صغيرة باسم مختصر.', when: { evidence: ['e02_red_receipt'] }, source: { kind: 'evidence', id: 'e02_red_receipt' } },
+    { id: 'tl02_d02_forgery', time: 'وقت سحب الملف', title: 'أثر تبديل الملف', text: 'الربط اللي عملته كشف تلاعب في ملف الأرشيف.', when: { deductions: ['d02_forgery'] }, source: { kind: 'deduction', id: 'd02_forgery' } },
+    { id: 'tl02_e02_radio_log', time: '٣:١٧ فجراً', title: 'الاسم في اللاسلكي', text: 'نادية حفظت النداء: أدهم، ثم مخزن سبعة.', when: { evidence: ['e02_radio_log'] }, source: { kind: 'evidence', id: 'e02_radio_log' } },
+    { id: 'tl02_d02_betrayal', time: 'عند السور', title: 'الكتف الثالث', text: 'الربط اللي عملته وصل لهوية أدهم سالم ودوره في التسليم عند البحر.', when: { deductions: ['d02_betrayal'] }, source: { kind: 'deduction', id: 'd02_betrayal' } },
+    { id: 'tl02_adham_final', time: 'بعد المواجهة', title: 'دفتر الأسماء', text: 'أدهم يقر بدوره عند السور ويسلّم الدفتر اللي كان فريد بيغطي أثره.', when: { flags: ['adham_confronted'] }, source: { kind: 'witness', character: 'adham', node: 'a_final', flag: 'adham_confronted' } },
   ],
   suspectNotes: [
     { suspect: 'adham', label: 'فرصة', text: 'الصورة والرسالة والتسجيل يضعونه عند نقطة التسليم.', when: { deductions: ['d02_betrayal'] } },

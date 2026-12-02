@@ -36,8 +36,8 @@ export class StoryDirector {
     return storyForCase(session.caseId).chapters[this.chapterIndex(session)]
   }
 
-  /** Show the banner for a newly reached chapter (earlier ones are marked as seen silently). */
-  checkChapter(session: Session): Chapter | undefined {
+  /** Consume newly reached chapters; callers can own a fused presentation instead of the banner. */
+  checkChapter(session: Session, present = true): Chapter | undefined {
     const chapters = storyForCase(session.caseId).chapters
     const at = this.chapterIndex(session)
     const flag = (c: Chapter) => `ch_seen_${c.id}`
@@ -47,7 +47,7 @@ export class StoryDirector {
     session.engine.apply(pending.map(c => ({ type: 'flag', id: flag(c) }) as const))
     session.save()
     if (!fresh) return undefined
-    this.show(chapters[at], at, chapters.length)
+    if (present) this.show(chapters[at], at, chapters.length)
     return chapters[at]
   }
 

@@ -10,6 +10,7 @@
  * back to the local provider when the remote one is missing, slow or fails.
  */
 import { FALLBACK_HINT, LOCAL_HINTS } from '../data/hints'
+import { cleanHintHistory, type HintHistory } from './hintHistory'
 
 const REMOTE_FAILURE_COOLDOWN_MS = 30_000
 
@@ -22,7 +23,7 @@ export type HintContext = {
   evidenceTitles: string[]
 }
 
-export type Hint = { text: string; source: 'local' | 'remote'; tier: 1 | 2 | 3 }
+export type Hint = { text: string; source: 'local' | 'remote'; tier: 1 | 2 | 3; reused?: boolean }
 
 export interface HintProvider {
   readonly name: string
@@ -61,6 +62,9 @@ export class RemoteChatProvider implements HintProvider {
 
 export class HintService {
   private readonly tiers = new Map<string, 1 | 2 | 3>()
+  private history: HintHistory = { received: Object.create(null) }
+  private pending = false
+  private generation = 0
   private lastAt = -Infinity
   private remoteRetryAt = -Infinity
   private remoteGeneration = 0
@@ -89,25 +93,40 @@ export class HintService {
 
   /** Ask for the next hint for an objective; each request escalates until tier 3. */
   async request(ctx: Omit<HintContext, 'tier'>): Promise<Hint | { wait: number }> {
+    const cached = this.history.received[ctx.objectiveId]
+    if (cached?.tier === 3) return { ...cached, reused: true }
+    if (this.pending) return { wait: Math.max(1, this.cooldownLeft()) }
     const wait = this.cooldownLeft()
     if (wait > 0) return { wait }
-    this.lastAt = this.clock()
+    const generation = this.generation
+    this.pending = true
     const tier = this.tiers.get(ctx.objectiveId) ?? 1
-    this.tiers.set(ctx.objectiveId, tier === 3 ? 3 : ((tier + 1) as 2 | 3))
     const full: HintContext = { ...ctx, tier }
     const remote = this.remote
-    if (remote && (typeof navigator === 'undefined' || navigator.onLine !== false) && this.clock() >= this.remoteRetryAt) {
-      const remoteGeneration = this.remoteGeneration
-      try {
-        return { text: await remote.hint(full), source: 'remote', tier }
-      } catch {
-        // Avoid repeated failures during a short outage; setRemote always resets this window.
-        if (remoteGeneration === this.remoteGeneration) {
-          this.remoteRetryAt = this.clock() + REMOTE_FAILURE_COOLDOWN_MS
+    try {
+      let result: Hint | undefined
+      if (remote && (typeof navigator === 'undefined' || navigator.onLine !== false) && this.clock() >= this.remoteRetryAt) {
+        const remoteGeneration = this.remoteGeneration
+        try {
+          result = { text: await remote.hint(full), source: 'remote', tier }
+        } catch {
+          // Avoid repeated failures during a short outage; setRemote resets this window.
+          if (remoteGeneration === this.remoteGeneration && generation === this.generation) {
+            this.remoteRetryAt = this.clock() + REMOTE_FAILURE_COOLDOWN_MS
+          }
         }
       }
+      result ??= { text: await this.local.hint(full), source: 'local', tier }
+      if (generation === this.generation) {
+        this.lastAt = this.clock()
+        this.tiers.set(ctx.objectiveId, tier === 3 ? 3 : ((tier + 1) as 2 | 3))
+        this.history.received[ctx.objectiveId] = result
+        this.history.lastObjective = ctx.objectiveId
+      }
+      return result
+    } finally {
+      if (generation === this.generation) this.pending = false
     }
-    return { text: await this.local.hint(full), source: 'local', tier }
   }
 
   /** Tier that the next request for an objective will use. */
@@ -118,10 +137,30 @@ export class HintService {
   /** Forget one objective's escalation (normally useful when switching cases). */
   resetObjective(objectiveId: string): void {
     this.tiers.delete(objectiveId)
+    delete this.history.received[objectiveId]
+    if (this.history.lastObjective === objectiveId) this.history.lastObjective = undefined
   }
 
   /** Forget escalation (e.g. when the objective changes or a new case starts). */
   reset(): void {
     this.tiers.clear()
+    this.history = { received: Object.create(null) }
+    this.lastAt = -Infinity
+    this.pending = false
+    this.generation++
+  }
+
+  restore(history: unknown): void {
+    this.reset()
+    this.history = cleanHintHistory(history)
+    for (const [id, hint] of Object.entries(this.history.received)) {
+      this.tiers.set(id, hint.tier === 3 ? 3 : ((hint.tier + 1) as 2 | 3))
+    }
+  }
+
+  snapshot(): HintHistory { return cleanHintHistory(this.history) }
+  lastHint(): Hint | undefined {
+    const hint = this.history.lastObjective ? this.history.received[this.history.lastObjective] : undefined
+    return hint ? { ...hint, reused: true } : undefined
   }
 }

@@ -16,6 +16,7 @@ import './styles/clue-details.css'
 import './styles/memory.css'
 import './styles/ux-states.css'
 import './styles/finishing-pass.css'
+import './styles/arrival.css'
 import { arabicDigits, cairoStamp, formatClock, nowFromQuery } from './core/clock'
 import type { CaseEvent } from './core/caseState'
 import { CHARACTER_LIST } from './data/characters'
@@ -45,7 +46,7 @@ import { DialogueView } from './ui/dialogueView'
 import { HelpView } from './ui/helpView'
 import { Hud } from './ui/hud'
 import { LetterView } from './ui/letterView'
-import { ArrivalCard } from './ui/worldFx'
+import { ArrivalCard, consumeArrivalVisit, type ArrivalChapter } from './ui/worldFx'
 import { FlashFx, LensView, RecapView, SaveChip, TravelView, buzz, configureSpeech, speech } from './ui/extras'
 import { EVIDENCE_ART } from './ui/visualAssets'
 import { InvestigationView } from './ui/investigation'
@@ -92,6 +93,7 @@ async function boot(): Promise<void> {
   let runtimeReady: Promise<void> = Promise.resolve()
   let firstEvidenceQuiet = false
   let deferredSaveWarning: 'degraded' | 'error' | undefined
+  let arrivalJourney = false
 
   const offlineCaseId = () => session?.caseId ?? profiles.active?.progress.caseId
   const reportOfflinePack = (detail: Record<string, unknown>) => {
@@ -350,6 +352,20 @@ async function boot(): Promise<void> {
   const locker = new LockerView()
   ui.append(shell.el, investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, tutorial.el, locker.el)
   letters.onChange = () => { investigation.refresh(); caseFile.refresh() }
+  // Capture runs before delegated map/buttons and keyboard handlers. Never swallow the action.
+  const skipArrivalForInput = (event: Event) => {
+    if (!active) return
+    if (event instanceof KeyboardEvent && ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return
+    skipArrival()
+  }
+  ui.addEventListener('pointerdown', skipArrivalForInput, true)
+  ui.addEventListener('click', skipArrivalForInput, true)
+  window.addEventListener('keydown', skipArrivalForInput, true)
+  // Also covers programmatic map/open callbacks without changing InvestigationView's handlers.
+  const arrivalObserver = new MutationObserver(() => {
+    if (active && !arrivalJourney && !travel.open && (arrivalBlocked() || investigation.el.dataset.tab === 'map')) skipArrival()
+  })
+  arrivalObserver.observe(ui, { subtree: true, attributes: true, attributeFilter: ['data-tab', 'open', 'hidden'] })
   applySettings(settings.data)
 
   // ---- Boot ----------------------------------------------------------------------------------------------------
@@ -459,17 +475,18 @@ async function boot(): Promise<void> {
   function startWorld(): void {
     if (!session) return
     shell.go('none')
+    arrivalJourney = false
     paused = false
     active = true
     syncStoryTitleResume(true)
     investigation.show(session, currentPlace)
-    if (session.state.flags.has(`ch_seen_${story.current(session).id}`)) arrival.show(PLACES[currentPlace], formatClock(session.clock.hour))
     hud.show(true)
     audio.playMusic(musicFor(currentPlace), { loop: true })
     audio.setArea(currentPlace)
     audio.setScene(PLACES[currentPlace].district, 0.4, 0.2)
     const atOpeningDoor = session.caseId === 'case01' && currentPlace === 'mahmoud_house' && !session.state.flags.has('zeinab_talked')
     if (!maybeRecap() && !atOpeningDoor && !settings.data.helpSeen) window.setTimeout(() => showHelp(), 900)
+    announceArrival(currentPlace)
     loopRef?.resetAccumulator()
     window.setTimeout(storyCheck, 700)
     if (session.caseId === 'case01' && new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
@@ -506,10 +523,47 @@ async function boot(): Promise<void> {
     shell.showIntro(session)
   }
 
-  /** Chapter banner + journal notice; waits while a dialogue, file or pause screen is open. */
+  function arrivalChapter(): ArrivalChapter | undefined {
+    if (!session) return undefined
+    return { chapter: story.current(session), index: story.chapterIndex(session), total: storyForCase(session.caseId).chapters.length }
+  }
+
+  function skipArrival(): void {
+    if (!arrival.el.hidden) arrival.hide()
+    if (!story.el.hidden) story.hide()
+    // Journey effects belong to the destination; do not consume them at the departure stop.
+    if (session && !arrivalJourney && !travel.open) story.checkChapter(session, false)
+  }
+
+  function arrivalBlocked(): boolean {
+    return paused || hud.hintChooserOpen || firstEvidenceQuiet || dialogue.open || caseFile.open || letters.open || help.open || recap.open ||
+      lens.open || locker.el.open || investigation.destinationOpen || atlasOpen || Boolean(memoryView?.open) || Boolean(ui.querySelector('dialog[open]'))
+  }
+
+  function announceArrival(id: PlaceId): void {
+    if (!session) return
+    arrival.hide()
+    story.hide()
+    const first = consumeArrivalVisit(session, id)
+    const fresh = story.checkChapter(session, false)
+    if (!active || arrivalBlocked()) return
+    const chapter = arrivalChapter()
+    if (first) arrival.show(PLACES[id], formatClock(session.clock.hour), true, chapter)
+    else if (fresh && chapter) arrival.showChapter(chapter)
+    else arrival.show(PLACES[id], formatClock(session.clock.hour), false)
+  }
+
+  /** One chapter surface; blocked notifications are consumed, not queued behind interaction. */
   function storyCheck(): void {
-    if (!session || !active || paused || firstEvidenceQuiet || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
-    if (story.checkChapter(session)) {
+    if (!session || !active) return
+    if (arrivalJourney || travel.open) return
+    if (arrivalBlocked() || investigation.el.dataset.tab === 'map') {
+      skipArrival()
+      return
+    }
+    if (story.checkChapter(session, false)) {
+      const chapter = arrivalChapter()
+      if (chapter) arrival.showChapter(chapter)
       window.setTimeout(storyCheck, 6800)
       return
     }
@@ -551,6 +605,7 @@ async function boot(): Promise<void> {
 
   function showHelp(): void {
     if (!session || !active || firstEvidenceQuiet) return
+    skipArrival()
     settings.update({ helpSeen: true })
     help.show()
   }
@@ -560,7 +615,7 @@ async function boot(): Promise<void> {
     const place = PLACES[id]
     const before = PLACES[currentPlace]?.district
     if (place.id !== currentPlace) audio.stopVoice()
-    if (place.id !== currentPlace) arrival.show(place, formatClock(session.clock.hour))
+    const changedPlace = place.id !== currentPlace
     audio.setArea(place.id)
     audio.setScene(place.district, 0.4, 0.2)
     investigation.updateWorldTime()
@@ -568,6 +623,7 @@ async function boot(): Promise<void> {
     currentPlace = id
     session.setPosition(place.district, place.pos.x, place.pos.z, 0)
     session.save()
+    if (changedPlace) announceArrival(id)
     syncStoryTitleResume()
     if (before !== place.district) audio.playMusic(musicFor(id), { loop: true })
     if (before !== place.district) tutorial.action('travel')
@@ -578,6 +634,7 @@ async function boot(): Promise<void> {
 
   function openCaseFile(): void {
     if (!session || !active || firstEvidenceQuiet) return
+    skipArrival()
     if (paused) {
       paused = false
       shell.go('none')
@@ -591,6 +648,7 @@ async function boot(): Promise<void> {
 
   function pause(): void {
     if (!active || paused) return
+    skipArrival()
     paused = true
     investigation.dismissFirstEvidence()
     tutorial.suspend()
@@ -625,6 +683,7 @@ async function boot(): Promise<void> {
   function quit(): void {
     window.clearTimeout(endingTimer)
     tutorial.stop()
+    arrivalJourney = false
     if (dialogue.open) dialogue.close()
     caseFile.el.hidden = true
     story.hide()
@@ -660,6 +719,7 @@ async function boot(): Promise<void> {
       paused = false
       caseFile.el.hidden = true
       story.hide()
+      arrival.hide()
       hud.show(false)
       investigation.hide()
       syncStoryTitleResume()
@@ -713,12 +773,14 @@ async function boot(): Promise<void> {
     investigation.refresh()
     checkAchievements()
     syncStoryTitleResume()
+    if (session && !arrivalJourney && !travel.open && arrivalBlocked()) story.checkChapter(session, false)
     if (changes.some(change => change.type === 'flag' && change.id === 'case_solved')) scheduleEnding()
     else window.setTimeout(storyCheck, 900)
   }
 
   function handleHotspot(hotspot: Hotspot, code?: string): void {
     if (!session || !active || paused || firstEvidenceQuiet || !session.engine.hotspotAvailable(hotspot)) return
+    skipArrival()
     const lockCode = hotspot.lockCode
     if (lockCode && code !== lockCode) {
       const currentSession = session
@@ -736,9 +798,14 @@ async function boot(): Promise<void> {
     const voice = voicePath(session.caseId, hotspot.id, 0)
     if (voice && !openingThread) audio.playVoice(voice)
     if (hotspot.kind === 'travel' && hotspot.to) {
+      arrivalJourney = true
       session.useHotspot(hotspot)
       const to = hotspot.to
-      travel.play(PLACES[currentPlace], PLACES[to], formatClock(session.clock.hour), () => investigation.setPlace(to))
+      const travelingSession = session
+      travel.play(PLACES[currentPlace], PLACES[to], formatClock(session.clock.hour), () => {
+        arrivalJourney = false
+        if (session === travelingSession && active) investigation.setPlace(to)
+      })
       return
     }
     if (hotspot.kind === 'photo') {
@@ -758,6 +825,7 @@ async function boot(): Promise<void> {
 
   function beginDialogue(id: CharacterId): void {
     if (!session || !active || paused || firstEvidenceQuiet) return
+    skipArrival()
     const person = CHARACTER_LIST.find(c => c.id === id)
     if (!person) return
     const dlg = session.talk(id)
@@ -792,17 +860,42 @@ async function boot(): Promise<void> {
     )
   }
 
+  let hintRequestBusy = false
   async function askHint(): Promise<void> {
-    if (!session || !active || paused || firstEvidenceQuiet) return
-    const cost = session.nextHintCost()
-    const result = await session.hint()
-    if (isSuccessfulHintResult(result)) tutorial.action('hint')
-    if (!result) hud.toast('القضية اتقفلت، مفيش تلميحات.', 'info')
-    else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
-    else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
-    session.save()
-    syncStoryTitleResume()
-    checkAchievements()
+    if (!session || !active || paused || firstEvidenceQuiet || hintRequestBusy || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open || memoryView?.open || locker.el.open || investigation.destinationOpen || investigation.firstEvidenceOpen) return
+    const current = session
+    const engine = current.engine
+    const objectiveId = engine.currentObjective()?.id
+    const cost = current.nextHintCost()
+    hintRequestBusy = true
+    try {
+      const choice = await hud.chooseHint({ cost, count: current.progress.stats.hints, cooldown: current.hintCooldownLeft(), hasLast: Boolean(current.lastHint()), hasObjective: Boolean(objectiveId) })
+      if (choice === 'cancel' || session !== current || current.engine !== engine || !active || paused || firstEvidenceQuiet) return
+      if (choice === 'reread') {
+        const last = current.lastHint()
+        if (last) { audio.play('paper'); hud.hint(last.text, last.tier, last.source, 0, true) }
+        return
+      }
+      if (engine.currentObjective()?.id !== objectiveId || current.nextHintCost() !== cost) {
+        hud.toast('الخطوة اتغيرت. افتح التلميحات تاني عشان تتأكد من التكلفة.', 'info')
+        return
+      }
+      const result = await current.hint(cost)
+      if (session !== current || current.engine !== engine || !active || paused) return
+      const newlyReceived = result && 'text' in result && !result.reused && isSuccessfulHintResult(result)
+      if (newlyReceived) tutorial.action('hint')
+      if (!result) hud.toast('مفيش تلميح جديد دلوقتي. افتح التلميحات تاني.', 'info')
+      else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
+      else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, result.reused ? 0 : cost, Boolean(result.reused)) }
+      if (newlyReceived) {
+        syncStoryTitleResume()
+        checkAchievements()
+      }
+    } catch {
+      hud.toast('التلميح مش متاح دلوقتي. جرّب تاني؛ مفيش خصم اتحسب.', 'warn')
+    } finally {
+      hintRequestBusy = false
+    }
   }
 
   function checkAchievements(): void {
@@ -873,6 +966,7 @@ async function boot(): Promise<void> {
   })
   // Android back button: close the innermost layer first; returning false minimises the app.
   onBackButton(() => {
+    if (hud.dismissHintChooser()) return true
     if (atlasOpen) { document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', {cancelable: true})); return true }
     if (memoryView?.open) { memoryView.close(); return true }
     if (locker.el.open) { locker.el.close(); return true }
@@ -892,6 +986,7 @@ async function boot(): Promise<void> {
   const loop = new GameLoop({
     step: dt => {
       if (!session || !active || paused || firstEvidenceQuiet) return
+      if (hud.hintChooserOpen) return
       session.tick(dt)
       saveTimer += dt
       if (saveTimer >= 20) {
@@ -934,6 +1029,7 @@ async function boot(): Promise<void> {
       openCaseFile: () => openCaseFile(),
       pause: () => pause(),
       resume: () => resume(),
+      checkStory: () => storyCheck(),
     }
   }
 

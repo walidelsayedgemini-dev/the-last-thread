@@ -20,7 +20,6 @@ import '../styles/entry-refine.css'
 import '../styles/title-shell.css'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
 import { h, setChildren, svg } from './dom'
-import { createSettingsPage } from './settingsPage'
 import { CHARACTER_ART, SCENE_ART } from './visualAssets'
 
 export type ScreenId = 'boot' | 'title' | 'profiles' | 'create' | 'mode' | 'intro' | 'pause' | 'settings' | 'achievements' | 'ending' | 'none'
@@ -421,6 +420,55 @@ export class Shell {
     const found = session.state.evidence.size
     const next = session.nextCaseId()
     const nextFile = next ? getCase(next) : undefined
+    const canStartNext = Boolean(nextFile && nextFile.id === next && !session.isReplay && session.state.flags.has('case_solved'))
+    const jumpTo = (id: string) => {
+      const target = this.el.querySelector<HTMLElement>(`#${id}`)
+      if (!target) return
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+    const nextActions = h('section', {
+      class: 'ending-next', id: 'ending-next-actions', tabindex: '-1', 'aria-labelledby': 'ending-next-title',
+      'data-ending-state': session.isReplay ? 'replay' : canStartNext ? 'next-case' : 'last-case',
+    },
+      h('div', { class: 'ending-next-heading' },
+        h('span', { class: 'ending-next-mark', 'aria-hidden': true }, '✓'),
+        h('div', null, h('small', null, session.isReplay ? 'جولة إعادة · الملف الأصلي محفوظ' : 'الملف اتحفظ'),
+          h('h3', { id: 'ending-next-title' }, 'بعد إغلاق الملف'))),
+      h('p', { class: 'ending-next-note' }, canStartNext
+        ? 'خد وقتك مع الخاتمة والتقرير، أو امسك خيط قضية جديدة. الملف ده يفضل محفوظ.'
+        : session.isReplay
+          ? 'جولة الإعادة خلصت. نتيجتها منفصلة عن الملف الأصلي؛ فتح القضية التالية مش متاح من جولة الإعادة.'
+          : 'وصلت لآخر قضية متاحة دلوقتي. تقدر تقرا خاتمتك، تستكشف الأماكن، أو تختار حكاية جانبية.'),
+      h('div', { class: 'ending-next-grid' },
+        canStartNext && h('button', {
+          class: 'btn primary ending-next-start', type: 'button', 'data-ending-action': 'next-case',
+          'aria-describedby': 'ending-next-case-hint', onclick: () => {
+            if (!session.isReplay && session.state.flags.has('case_solved') && session.nextCaseId() === next) this.act.nextCase()
+          },
+        }, h('b', null, 'ابدأ القضية التالية'),
+        h('span', { id: 'ending-next-case-hint' }, `القضية ${arabicDigits(nextFile!.number)} · ملف جديد، وخيط جديد`)),
+        h('button', {
+          class: `btn ending-next-explore${canStartNext ? '' : ' primary'}`, type: 'button', 'data-ending-action': 'explore',
+          'aria-describedby': 'ending-explore-hint', onclick: () => this.act.resume(),
+        }, h('b', null, 'استكشف القضية المغلقة'),
+        h('span', { id: 'ending-explore-hint' }, 'ارجع للأماكن والخيوط اللي لسه موجودة. الحكم نهائي ومش هيتغيّر.'))),
+      h('nav', { class: 'ending-reading-links', 'aria-label': 'اقرا نتيجة تحقيقك' },
+        h('button', { type: 'button', 'data-ending-action': 'story', 'aria-controls': 'ending-personal-story', onclick: () => jumpTo('ending-personal-story') }, 'اقرا خاتمتك'),
+        h('button', { type: 'button', 'data-ending-action': 'report', 'aria-controls': 'ending-investigation-report', onclick: () => jumpTo('ending-investigation-report') }, 'شوف تقرير التحقيق')),
+      h('details', { class: 'ending-options', 'data-ending-options': '' },
+        h('summary', null, 'خيارات تانية', h('span', null, 'الأرشيف · القائمة · إعادة اللعب')),
+        h('div', { class: 'ending-options-grid' },
+          this.act.atlas && file.id === 'case03' && h('button', { class: 'btn', onclick: () => this.act.atlas?.() }, 'دفتر الأثر'),
+          h('button', { class: 'btn', type: 'button', 'data-ending-action': 'archive', onclick: () => this.act.memoryCampaign() }, 'افتح أرشيف ياسين'),
+          h('button', { class: 'btn ghost', type: 'button', 'data-ending-action': 'menu', onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
+          h('div', { class: 'ending-replay-option' },
+            h('button', {
+              class: 'btn ghost', type: 'button', 'data-ending-action': 'replay', 'aria-describedby': 'ending-replay-hint', onclick: () => this.act.replayCase(),
+            }, session.isReplay ? 'ابدأ جولة إعادة جديدة' : 'أعد القضية من البداية'),
+            h('p', { id: 'ending-replay-hint' }, session.isReplay
+              ? 'هتبدأ جولة إعادة من الصفر بدل الجولة دي. الملف الأصلي وحكمه يفضلوا محفوظين.'
+              : 'جولة منفصلة من الصفر، من غير ما تمسح الملف الأصلي أو تغيّر حكمه.')))))
     const stars = h('div', { class: 'stars', 'aria-label': `${report.stars} من ٥ نجوم` },
       [1, 2, 3, 4, 5].map(i => h('span', { class: i <= report.stars ? 'on' : '', style: { '--d': `${i * 0.12}s` } }, '★')))
     const missedCount = report.missed.length
@@ -446,10 +494,14 @@ export class Shell {
       h('div', { class: 'stamp solved' }, 'القضية اتقفلت'),
       h('small', { class: 'ending-case' }, `القضية ${file.number}`),
       h('h2', null, file.title),
+      nextActions,
       endingArt && h('div', { class: 'ending-visual' }, h('img', { src: endingArt, alt: '', loading: 'eager', decoding: 'async' })),
-      h('div', { class: 'epilogue' }, h('small', null, 'خاتمة على مقاس الخيط'),
+      h('section', { class: 'epilogue', id: 'ending-personal-story', tabindex: '-1', 'aria-labelledby': 'ending-story-title' },
+        h('h3', { id: 'ending-story-title' }, 'خاتمتك'), h('small', null, 'خاتمة على مقاس الخيط'),
         file.id === 'case03' && h('button', { class: 'btn ghost end-voice', type: 'button', onclick: () => this.s.audio.playVoice(voicePath(file.id, 'ending', 0) ?? null) }, 'اسمع الخاتمة'),
         epilogue.map(l => h('p', { class: 'end-line' }, session.fill(l)))),
+      h('section', { class: 'ending-report-section', id: 'ending-investigation-report', tabindex: '-1', 'aria-labelledby': 'ending-report-title' },
+      h('h3', { id: 'ending-report-title' }, 'تقرير التحقيق'),
       h('div', { class: 'grade-card' },
         h('div', { class: 'grade-head' }, h('small', null, 'تقديرك'), h('b', { class: 'grade-word' }, report.grade), stars),
         h('ul', { class: 'breakdown' }, report.breakdown.map(b =>
@@ -465,14 +517,9 @@ export class Shell {
         h('div', { class: 'achievement-strip' }, unlocked.map(a => h('article', { class: 'achievement-card' }, h('b', null, a.icon), h('span', null, a.title))))),
       missedCount > 0 && h('details', { class: 'missed' },
         h('summary', null, `فاتك ${arabicDigits(missedCount)} دليل`),
-        h('p', { class: 'note' }, 'عدد بس من غير أسماء أو تفاصيل لأدلة ماوصلتش لها؛ بعض الأدلة الإضافية بتظهر في الوضع الواقعي بمواعيد معينة.')),
-      h('div', { class: 'row end' },
-        this.act.atlas && file.id === 'case03' && h('button', { class: 'btn', onclick: () => this.act.atlas?.() }, 'دفتر الأثر'),
-        h('button', { class: 'btn', onclick: () => this.act.memoryCampaign() }, 'افتح أرشيف ياسين'),
-        h('button', { class: 'btn ghost', onclick: () => this.act.resume() }, 'ارجع للتحقيق'),
-        h('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
-        h('button', { class: 'btn ghost', onclick: () => this.act.replayCase() }, session.isReplay ? 'ابدأ جولة تانية' : 'أعد القضية من البداية'),
-        nextFile && !session.isReplay && h('button', { class: 'btn primary', 'aria-label': `ابدأ القضية ${nextFile.number}: ${nextFile.title}`, onclick: () => this.act.nextCase() }, `ابدأ القضية ${nextFile.number}`))))
+        h('p', { class: 'note' }, 'عدد بس من غير أسماء أو تفاصيل لأدلة ماوصلتش لها؛ بعض الأدلة الإضافية بتظهر في الوضع الواقعي بمواعيد معينة.'))),
+      h('button', { class: 'ending-back-actions', type: 'button', 'data-ending-action': 'back-to-actions', 'aria-controls': 'ending-next-actions', onclick: () => jumpTo('ending-next-actions') }, 'ارجع لخيارات بعد إغلاق الملف')))
+    this.el.scrollTop = 0
   }
 
   private pause(): HTMLElement {
@@ -491,13 +538,24 @@ export class Shell {
   }
 
   private settingsPage(): HTMLElement {
-    return createSettingsPage({
-      data: () => this.s.settings.data,
-      update: patch => this.act.settings(patch),
-      back: () => this.go(this.back ?? 'title'),
-      tutorial: this.act.replayTutorial,
-      testSound: () => this.s.audio.play('ui'),
-    })
+    const back = () => this.go(this.back ?? 'title')
+    const status = h('p', { role: 'status' }, 'بنفتح الإعدادات…')
+    const holder = h('section', { class: 'page' }, status, h('button', { class: 'btn ghost', onclick: back }, 'رجوع'))
+    const load = async () => {
+      try {
+        const { createSettingsPage } = await import('./settingsPage')
+        if (this.screen !== 'settings' || holder.parentElement !== this.el) return
+        holder.replaceWith(createSettingsPage({ data: () => this.s.settings.data, update: patch => this.act.settings(patch),
+          back, tutorial: this.act.replayTutorial, testSound: () => this.s.audio.play('ui') }))
+      } catch {
+        if (holder.parentElement !== this.el) return
+        status.textContent = 'الإعدادات ما فتحتش. جرّب تاني أو ارجع للعبة.'
+        setChildren(holder, status, h('button', { class: 'btn primary', onclick: () => void load() }, 'حاول تاني'),
+          h('button', { class: 'btn ghost', onclick: back }, 'رجوع'))
+      }
+    }
+    void load()
+    return holder
   }
 
   private achievements(): HTMLElement {

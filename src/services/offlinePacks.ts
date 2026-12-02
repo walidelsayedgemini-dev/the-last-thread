@@ -31,9 +31,11 @@ type AssetOptions = {
 
 function runtimeAssetsFromDocument(): string[] {
   if (typeof document === 'undefined') return []
-  return [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[rel="stylesheet"],link[rel="modulepreload"]')]
+  const shell = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[rel="stylesheet"],link[rel="modulepreload"]')]
     .map(node => node instanceof HTMLScriptElement ? node.src : node.href)
     .filter(Boolean)
+  const optional = [...document.querySelectorAll<HTMLMetaElement>('meta[name="ltt-offline-code"]')].map(tag => tag.content)
+  return [...new Set([...shell, ...optional])]
 }
 
 function compactMusicChoice(): { compact: boolean; opus: boolean } {

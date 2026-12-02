@@ -20,6 +20,9 @@ import type { StoryDirector } from './storyView'
 import { CHARACTER_ART } from './visualAssets'
 import '../styles/thread-map-refine.css'
 import '../styles/casefile-focus.css'
+import { buildTimelineRows, resolveTimelineSource, type DiscoveredTimelineSource } from './timeline'
+import type { TimelineEntry } from '../data/timeline'
+import '../styles/timeline-sources.css'
 
 type Tab = 'letters' | 'evidence' | 'people' | 'objectives' | 'board' | 'journal' | 'organizer' | 'life' | 'map' | 'calendar'
 type LifeView = 'paths' | 'yassin' | 'mahmoud' | 'alex'
@@ -92,6 +95,7 @@ export class CaseFileView {
   private journalFilter: CaseLogFilter = 'all'
   private evidenceLayout: 'list' | 'gallery' = 'list'
   private expandedEvidence?: EvidenceId
+  private timelineOrigin?: { id: string; scrollTop: number }
 
   constructor(private readonly d: CaseFileDeps) {
     this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist', 'aria-label': 'أقسام ملف القضية' })
@@ -145,6 +149,7 @@ export class CaseFileView {
       this.evidenceFilter = 'all'
       this.journalFilter = 'all'
       this.expandedEvidence = undefined
+      this.timelineOrigin = undefined
       this.tried.clear()
       this.fullFileExpanded = false
       this.linkingOrigin = undefined
@@ -182,6 +187,10 @@ export class CaseFileView {
 
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
+    if (e.code === 'Escape' && this.timelineOrigin) {
+      this.returnToTimeline()
+      return true
+    }
     if (e.code === 'Escape' && this.tab === 'board' && this.selected) {
       this.pick(this.selected)
       return true
@@ -230,6 +239,7 @@ export class CaseFileView {
   }
   private setTab(tab: Tab, restoreTabFocus = false): void {
     if (this.session && this.isFocused(this.session) && tab !== 'board' && tab !== 'evidence') this.fullFileExpanded = true
+    if (tab !== 'organizer') this.timelineOrigin = undefined
     this.tab = tab
     this.render()
     if (restoreTabFocus) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.focus({ preventScroll: true })
@@ -255,6 +265,7 @@ export class CaseFileView {
     this.fullFileExpanded = !this.fullFileExpanded
     this.selected = undefined
     this.linkingOrigin = undefined
+    this.timelineOrigin = undefined
     this.tab = this.fullFileExpanded ? 'board' : 'evidence'
     this.d.audio.play('paper')
     this.render()
@@ -1065,7 +1076,7 @@ export class CaseFileView {
     return h('div', { class: 'organizer' },
       h('nav', { class: 'org-tabs', 'aria-label': 'أقسام المنظّم' }, views.map(([id, label]) =>
         h('button', { class: `org-tab${this.orgView === id ? ' on' : ''}`, 'aria-pressed': String(this.orgView === id),
-          onclick: () => { this.orgView = id; this.d.audio.play('ui'); this.render() } }, label))),
+          onclick: () => { this.timelineOrigin = undefined; this.orgView = id; this.d.audio.play('ui'); this.render() } }, label))),
       body)
   }
 
@@ -1098,13 +1109,74 @@ export class CaseFileView {
   }
 
   private timeline(s: Session): HTMLElement {
-    const timeline = storyForCase(s.caseId).timeline
-    const known = timeline.filter(item => s.engine.matches(item.when)).length
+    const entries = storyForCase(s.caseId).timeline
+    const context = { file: s.engine.file, state: s.state, matches: (when: TimelineEntry['when']) => s.engine.matches(when) }
+    if (this.timelineOrigin) {
+      const entry = entries.find(item => item.id === this.timelineOrigin!.id)
+      const source = entry && resolveTimelineSource(entry, context)
+      if (entry && source) return this.timelineSource(s, entry, source)
+      this.timelineOrigin = undefined
+    }
+    const rows = buildTimelineRows(entries, context)
+    const known = rows.filter(item => item.kind === 'known').length
     return h('div', { class: 'timeline' },
-      h('p', { class: 'org-hint' }, `${arabicDigits(known)} من ${arabicDigits(timeline.length)} لحظة اتكشفت. كل دليل جديد بيملّي فجوة في الليلة دي.`),
-      h('ol', null, timeline.map(item => s.engine.matches(item.when)
-        ? h('li', { class: 'tl-item known' }, h('time', null, item.time), h('div', null, h('b', null, item.title), h('p', null, item.text)))
-        : h('li', { class: 'tl-item gap' }, h('time', null, '؟'), h('div', null, h('b', null, 'لحظة لسه ناقصة'), h('p', null, 'دليل لسه ما اتجمعش.'))))))
+      h('p', { class: 'org-hint' }, `${arabicDigits(known)} لحظة اتكشفت. الفجوات بتجمع اللي لسه مش معروف، من غير ما تخمّن اللي حصل.`),
+      h('ol', { 'data-timeline-case': s.caseId }, rows.map(row => row.kind === 'known'
+        ? h('li', { class: 'tl-item known', 'data-timeline-event': row.entry.id },
+          h('time', null, row.entry.time), h('div', null, h('b', null, row.entry.title), h('p', null, s.fill(row.entry.text)),
+            h('button', { type: 'button', class: 'tl-source-action', 'data-timeline-source': row.entry.id,
+              onclick: () => this.openTimelineSource(row.entry.id), 'aria-label': `عرفت ده منين؟ — ${row.entry.title}` }, 'عرفت ده منين؟')))
+        : h('li', { class: 'tl-item gap', 'data-timeline-gap': 'true' }, h('time', { 'aria-hidden': true }, '؟'),
+          h('div', null, h('b', null, 'جزء لسه مش معروف'), h('p', null, 'كمّل التحقيق علشان الصورة توضح.'))))))
+  }
+
+  private openTimelineSource(id: string): void {
+    const s = this.session
+    if (!s) return
+    const entry = storyForCase(s.caseId).timeline.find(item => item.id === id)
+    if (!entry || !resolveTimelineSource(entry, { file: s.engine.file, state: s.state, matches: when => s.engine.matches(when) })) return
+    this.timelineOrigin = { id, scrollTop: this.pageEl.scrollTop }
+    this.d.audio.play('paper')
+    this.render()
+    this.pageEl.scrollTop = 0
+    this.pageEl.querySelector<HTMLElement>('.tl-source-title')?.focus({ preventScroll: true })
+  }
+
+  private returnToTimeline(): void {
+    const origin = this.timelineOrigin
+    if (!origin) return
+    this.timelineOrigin = undefined
+    this.orgView = 'timeline'
+    this.tab = 'organizer'
+    this.d.audio.play('back')
+    this.render()
+    this.pageEl.scrollTop = origin.scrollTop
+    this.pageEl.querySelector<HTMLElement>(`[data-timeline-source="${origin.id}"]`)?.focus({ preventScroll: true })
+  }
+
+  private timelineSource(s: Session, entry: TimelineEntry, source: DiscoveredTimelineSource): HTMLElement {
+    const body = source.kind === 'evidence' ? (() => {
+      const e = source.evidence
+      const art = evidenceVisual(e.id, e.title)
+      return h('article', { class: 'tl-source-record', 'data-timeline-evidence': e.id },
+        h('small', null, `${KIND_LABEL[e.kind]} · ${PLACES[e.place].name} · ${e.source}`), h('h3', null, e.title),
+        clueDetail(e.id), h('p', null, s.fill(e.summary)), h('p', null, s.fill(e.detail)),
+        art && h('button', { type: 'button', class: 'tl-source-art', onclick: (event: MouseEvent) => this.d.lens.show(art, e.title, s.fill(e.summary), s.fill(e.detail), event.currentTarget as HTMLElement) },
+          h('img', { src: art.src, alt: art.alt, decoding: 'async' }), h('span', null, 'افحص بالعدسة')))
+    })() : source.kind === 'deduction'
+      ? h('article', { class: 'tl-source-record', 'data-timeline-deduction': source.deduction.id },
+        h('small', null, 'استنتاج إنت وصلت له'), h('h3', null, source.deduction.title),
+        h('p', null, s.fill(source.deduction.pairs.flat().every(id => s.state.evidence.has(id)) ? source.deduction.conclusion : entry.text)),
+        source.pairs.length ? h('div', { class: 'tl-source-pairs' }, h('h4', null, 'الأدلة اللي ربطتها'), source.pairs.map(pair =>
+          h('div', null, h('p', null, pair.map(id => s.engine.evidenceInfo(id).title).join(' + ')),
+            h('p', null, s.fill(source.deduction.pairReasons?.[source.deduction.pairs.findIndex(([a, b]) =>
+              (a === pair[0] && b === pair[1]) || (a === pair[1] && b === pair[0]))] ?? 'الزوج ده مسجّل كربط عملته بنفسك.')))))
+          : h('p', { class: 'cf-empty' }, 'الاستنتاج محفوظ، بس زوج الأدلة مش مسجّل في الحفظ القديم.'))
+      : h('article', { class: 'tl-source-record', 'data-timeline-witness': entry.id },
+        h('small', null, 'حوار حصل قدامك — مش دليل جديد'), source.lines.map(line => h('blockquote', null, s.fill(line.text))))
+    return h('section', { class: 'tl-source-review', 'data-timeline-review': entry.id },
+      h('button', { type: 'button', class: 'tl-source-return', 'data-timeline-return': entry.id, onclick: () => this.returnToTimeline() }, 'ارجع لنفس اللحظة في الخط الزمني'),
+      h('h2', { class: 'tl-source-title', tabindex: -1 }, 'عرفت ده منين؟'), h('p', { class: 'tl-source-context' }, entry.title), body)
   }
 
   private badgeBoard(s: Session): HTMLElement {

@@ -5,6 +5,7 @@
  */
 import { arabicDigits } from '../core/clock'
 import { h } from './dom'
+import { HintChooser, type HintChoice, type HintChooserOptions } from './hintChooser'
 
 type ToastKind = 'evidence' | 'deduction' | 'info' | 'warn'
 const ICON: Record<ToastKind, string> = { evidence: '▤', deduction: '⟡', info: '•', warn: '!' }
@@ -12,6 +13,7 @@ const TIER_NAME = ['', 'تلميح خفيف', 'تلميح أوضح', 'الحل �
 
 export class Hud {
   readonly el: HTMLElement
+  private readonly hintChooser = new HintChooser()
   private readonly toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' })
   private readonly narrationText = h('p')
   private readonly narration: HTMLElement
@@ -37,6 +39,7 @@ export class Hud {
     if (!on) {
       this.hideNarration()
       this.hideHint()
+      this.dismissHintChooser()
     }
   }
 
@@ -67,11 +70,16 @@ export class Hud {
     this.narration.hidden = true
   }
 
-  hint(text: string, tier: number, source: string, cost?: number): void {
+  get hintChooserOpen(): boolean { return this.hintChooser.open }
+  dismissHintChooser(): boolean { return this.hintChooser.cancel() }
+  chooseHint(options: HintChooserOptions): Promise<HintChoice> { return this.hintChooser.choose(options) }
+
+  hint(text: string, tier: number, source: string, cost?: number, reread = false): void {
     this.hintBubble.hidden = false
     this.hintText.textContent = text
-    this.hintMeta.textContent = `${TIER_NAME[tier] ?? 'تلميح'}${source === 'remote' ? ' • ذكي' : ''}${cost ? ` • خصم ${arabicDigits(cost)} من التقدير` : ''}`
+    this.hintMeta.textContent = `${TIER_NAME[tier] ?? 'تلميح'}${source === 'remote' ? ' • ذكي' : ''}${reread ? ' • قراءة تاني مجانًا' : cost ? ` • خصم ${arabicDigits(cost)} من التقدير` : ''}`
     this.hintBubble.dataset.tier = String(tier)
+    this.hintBubble.dataset.reread = String(reread)
     clearTimeout(this.hintTimer)
     this.hintTimer = window.setTimeout(() => this.hideHint(), 12000)
   }

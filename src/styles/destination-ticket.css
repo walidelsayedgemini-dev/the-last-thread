@@ -1,0 +1,51 @@
+/* A separate optional journey above both maps and scene; never an overlay on investigation pins. */
+.investigation .inv-journey-stage { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.investigation .inv-journey-stage:has(> .destination-ticket) { grid-template-rows: auto minmax(0, 1fr); }
+.investigation .destination-ticket {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  max-height: min(240px, 38dvh); overflow: auto; overscroll-behavior: contain;
+  padding: 10px 16px; border-block: 2px dashed #947544;
+  background: linear-gradient(110deg, #e7d8ad, #f5e9c9); color: #292619;
+  font-family: var(--font); position: relative; z-index: 2;
+  scrollbar-color: #76623c #f5e9c9;
+}
+.destination-ticket-copy { display: grid; gap: 3px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.destination-ticket-copy > small:first-child { font-weight: 900; letter-spacing: .015em; }
+.destination-ticket-copy > b { font-size: 1rem; line-height: 1.45; }
+.destination-ticket-copy > p { margin: 0; font-size: .86rem; line-height: 1.55; }
+.destination-ticket-objective { font-size: .76rem; color: #5b4f35; }
+.destination-ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 430px; }
+.investigation .destination-ticket-actions button {
+  min-height: 44px; padding: 8px 12px; border: 1px solid #76623c; border-radius: 6px;
+  background: #fff7e3; color: #292619; font: 700 .85rem var(--font); cursor: pointer;
+}
+.investigation .destination-ticket-actions .destination-ticket-next { background: #263c3b; color: #fff9e7; border-color: #263c3b; }
+.investigation .destination-ticket-actions button:disabled { cursor: not-allowed; background: #d3c7a8; color: #4f493c; border-style: dashed; }
+.investigation .destination-ticket-actions button:focus-visible,
+.investigation .inv-map-remote-card:focus-visible,
+.inv-destination [data-pin-destination]:focus-visible { outline: 3px solid #147590; outline-offset: 3px; }
+.investigation button.inv-map-remote-card { text-align: start; color: var(--bone); cursor: pointer; min-height: 88px; }
+.investigation button.inv-map-remote-card:hover { border-color: #bcdedc; background: #19353b; }
+.inv-destination .inv-destination-actions { flex-wrap: wrap; }
+.inv-destination .inv-destination-actions button { min-height: 44px; }
+.inv-destination .inv-destination-copy > p { line-height: 1.65; }
+.investigation .inv-map-objective { color: #efd19e; font-weight: 700; }
+.inv-map-pin .pin-ticket { fill: none; stroke: #a1e9dc; stroke-width: 3; }
+#ui .rm-pin.ticket { box-shadow: 0 0 0 4px #143c3b, 0 0 0 6px #a1e9dc; }
+#ui .rm-ticket-tag { display: block; color: #14645b; border-inline-start: 3px solid #14645b; padding-inline-start: 5px; }
+#ui .rm-pop-actions [data-pin-destination] { min-height: 44px; }
+@media (max-width: 760px) {
+  .investigation .destination-ticket { align-items: stretch; flex-direction: column; gap: 6px; padding: 8px 12px; }
+  .destination-ticket-actions { max-width: none; }
+  .investigation .destination-ticket-actions button { flex: 1 1 auto; padding: 6px 8px; }
+  .destination-ticket-copy > b { font-size: .92rem; }
+  .destination-ticket-copy > p { font-size: .8rem; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .investigation .destination-ticket { flex-direction: row; max-height: 34dvh; }
+  .destination-ticket-objective { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .destination-ticket, .destination-ticket *, .inv-map-pin .pin-ticket { animation: none !important; transition: none !important; }
+}
+body.reduced-motion .destination-ticket, body.reduced-motion .destination-ticket *, body.reduced-motion .inv-map-pin .pin-ticket { animation: none !important; transition: none !important; }

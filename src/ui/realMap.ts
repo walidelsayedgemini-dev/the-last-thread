@@ -30,6 +30,8 @@ export type RealMapDeps = {
   onSelect: (id: PlaceId) => void
   /** Player picks a place in the other district (needs the microbus). */
   onFar: (id: PlaceId) => void
+  /** Optional destination; never replaces the case objective. */
+  onPin?: (id: PlaceId) => void
   /** Tiles never loaded: show the drawn map instead. */
   onUnavailable: () => void
 }
@@ -47,6 +49,7 @@ export class RealMap {
   private failed = 0
   private current: PlaceId = 'zeinab_home'
   private goal?: PlaceId
+  private selected?: PlaceId
   private scope: 'focus' | 'district' | 'all' = 'focus'
   private focusKey = ''
   private reportedBad = false
@@ -92,6 +95,14 @@ export class RealMap {
         element.setAttribute('title', currentLabel)
       })
       m.on('click', () => this.open(p))
+      // Leaflet's automatic keyboard activation only applies to bindPopup(). Our place
+      // previews are built on demand so their actions reflect current travel permissions.
+      m.on('keydown', event => {
+        const key = (event as L.LeafletKeyboardEvent).originalEvent
+        if (key.key !== 'Enter' && key.key !== ' ' || key.repeat) return
+        key.preventDefault(); key.stopPropagation()
+        this.open(p, true)
+      })
       this.markers.set(p.id, m)
     }
     map.on('zoomend moveend', () => this.declutter())
@@ -122,7 +133,7 @@ export class RealMap {
   }
 
   private markerLabel(p: Place): string {
-    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.transferStopId() ? 'محطة السفر' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
+    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.selected ? 'وجهة التذكرة الاختيارية' : '', p.id === this.transferStopId() ? 'محطة السفر' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
     return tags.length ? `${tags.join('، ')}: ${p.name}` : p.name
   }
 
@@ -136,15 +147,15 @@ export class RealMap {
 
   private icon(p: Place, current: boolean): L.DivIcon {
     const remote = p.district !== PLACES[this.current].district
-    const transfer = p.id === this.transferStopId() && this.goalIsRemote()
+    const transfer = p.id === this.transferStopId() && (this.goalIsRemote() || this.selectedIsRemote())
     return L.divIcon({
       className: 'rm-icon-wrap',
-      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${transfer ? ' transfer' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
+      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${p.id === this.selected ? ' ticket' : ''}${transfer ? ' transfer' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
       iconSize: [34, 34], iconAnchor: [17, 17],
     })
   }
 
-  private open(p: Place): void {
+  private open(p: Place, keyboard = false): void {
     if (!this.map) return
     const here = PLACES[this.current]
     const same = p.district === here.district
@@ -154,16 +165,21 @@ export class RealMap {
       h('b', null, p.name),
       h('small', null, p.realSite ? 'مكان حقيقي في الإسكندرية' : 'مكان متخيَّل جوه حي أبيس الحقيقي'),
       p.id === this.goal && h('strong', { class: 'rm-goal-tag' }, 'الهدف الحالي للتحقيق'),
+      p.id === this.selected && h('strong', { class: 'rm-ticket-tag' }, 'وجهة التذكرة الاختيارية'),
       h('strong', { class: `rm-status${same ? ' available' : ' remote'}` }, p.id === this.current ? 'أنت هنا' : same ? 'متاح في منطقتك' : 'خارج المنطقة الحالية'),
       !same && h('p', { class: 'rm-lock-reason' }, `سبب عدم الإتاحة: الوصول يتطلب الذهاب إلى ${stop.name} واستخدام علامة السفر.`),
       h('p', null, p.description),
       h('div', { class: 'rm-pop-actions' },
         p.id === this.current ? h('span', { class: 'rm-here' }, 'أنت هنا') : same
           ? h('button', { class: 'rm-go', type: 'button', onclick: () => { this.map?.closePopup(); this.d.onSelect(p.id) } }, 'روح هنا')
-          : h('button', { class: 'rm-go far', type: 'button', onclick: () => { this.map?.closePopup(); this.d.onFar(p.id) } }, 'اعرض طريقة الوصول'),
+          : h('button', { class: 'rm-go far', type: 'button', 'data-pin-destination': p.id,
+            onclick: () => { this.map?.closePopup(); this.d.onFar(p.id) } }, this.selected ? 'بدّل التذكرة للوجهة دي' : 'ثبّت تذكرة للوجهة دي'),
+        same && p.id !== this.current && this.d.onPin && h('button', { class: 'rm-go', type: 'button', 'data-pin-destination': p.id,
+          onclick: () => { this.map?.closePopup(); this.d.onPin?.(p.id) } }, this.selected ? 'بدّل التذكرة للوجهة دي' : 'ثبّت تذكرة للوجهة دي'),
         h('a', { class: 'rm-link', href: googleMapsUrl(p), target: '_blank', rel: 'noopener noreferrer' }, 'خرائط جوجل ↗'),
         p.id !== this.current && h('a', { class: 'rm-link', href: googleDirectionsUrl(here, p), target: '_blank', rel: 'noopener noreferrer' }, 'الاتجاهات ↗')))
     L.popup({ className: 'rm-popup', offset: [0, -14], maxWidth: 260 }).setLatLng([p.mapPos.lat, p.mapPos.lng]).setContent(body).openOn(this.map)
+    if (keyboard) body.querySelector<HTMLElement>('.rm-pop-actions button, .rm-pop-actions a')?.focus({ preventScroll: true })
   }
 
   private toggleStyle(): void {
@@ -189,6 +205,11 @@ export class RealMap {
     const stop = PLACES[this.transferStopId()]
     const localGoal = this.goal && this.goal !== this.current && !this.goalIsRemote() ? PLACES[this.goal] : undefined
     const focusPlaces = [here, ...(localGoal ? [localGoal] : this.goalIsRemote() ? [stop] : [])]
+    if (this.selected && this.selected !== this.current) {
+      const destination = PLACES[this.selected]
+      const next = destination.district === here.district ? destination : stop
+      if (!focusPlaces.includes(next)) focusPlaces.push(next)
+    }
     const pts = (this.scope === 'all'
       ? PLACE_LIST
       : this.scope === 'district' ? PLACE_LIST.filter(p => p.district === here.district) : focusPlaces)
@@ -249,11 +270,16 @@ export class RealMap {
     }
   }
 
+  private selectedIsRemote(): boolean {
+    return !!this.selected && PLACES[this.selected].district !== PLACES[this.current].district
+  }
+
   /** Update the player's place and target, then (re)size the map after attachment. */
-  show(current: PlaceId, hour: number, goal?: PlaceId): HTMLElement {
+  show(current: PlaceId, hour: number, goal?: PlaceId, selected?: PlaceId): HTMLElement {
     this.hour = hour
     this.current = current
     this.goal = goal
+    this.selected = selected
     this.ensure()
     for (const p of PLACE_LIST) {
       const marker = this.markers.get(p.id)
@@ -265,7 +291,7 @@ export class RealMap {
       const element = marker.getElement()
       element?.setAttribute('aria-label', label)
       element?.setAttribute('title', label)
-      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.id === this.transferStopId() && this.goalIsRemote() ? '⇢ محطة السفر · ' : ''}${p.short}`)
+      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.id === this.selected ? '▣ التذكرة · ' : ''}${p.id === this.transferStopId() && (this.goalIsRemote() || this.selectedIsRemote()) ? '⇢ محطة السفر · ' : ''}${p.short}`)
     }
     const goalNote = this.el.querySelector<HTMLElement>('.rm-goal')
     if (goalNote) goalNote.textContent = goal
@@ -275,7 +301,7 @@ export class RealMap {
       : 'الهدف الحالي: لا توجد وجهة محددة.'
     const link = this.el.querySelector<HTMLAnchorElement>('.rm-gmaps')
     if (link) link.href = googleMapsUrl(PLACES[current])
-    const nextFocusKey = `${current}:${goal ?? ''}`
+    const nextFocusKey = `${current}:${goal ?? ''}:${selected ?? ''}`
     if (nextFocusKey !== this.focusKey) {
       this.focusKey = nextFocusKey
       this.scope = 'focus'

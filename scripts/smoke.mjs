@@ -88,6 +88,9 @@ try {
 
   const page = await open(desktop, errors, '?autostart=story')
   await page.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
+  await page.waitForSelector('[data-arrival][data-mode=first]:not([hidden]) [data-arrival-chapter-title]')
+  assert((await page.locator('[data-arrival-chapter-title]').innerText()).includes('الباب المقفول'), 'the opening chapter and location must appear together')
+  assert(await page.locator('[data-arrival][data-place=zeinab_home] [data-arrival-place]').count() === 1, 'the opening chapter lacks its destination')
   assert((await snap(page)).place === 'zeinab_home', 'new story did not start at Zeinab’s house')
   assert(await page.locator('.inv-photo').evaluate(img => img.complete && img.naturalWidth > 0), '2D scene artwork did not load')
   assert(await page.locator('.inv-nav-btn').count() === 2, 'scene and map navigation are missing')
@@ -187,8 +190,7 @@ try {
   assert(await page.locator('.inv-guide .inv-guide-go').count() === 1, 'the current objective has no direct action')
   assert((await page.locator('.inv-photo').getAttribute('src')).includes('zeinab-home'), 'Zeinab scene still reuses generic fields')
   assert(await page.locator('.inv-drawer').count() === 1, 'the case details drawer is missing')
-  await page.waitForSelector('.chapter-banner.in .chapter-title', { timeout: 6_000 })
-  assert((await page.locator('.chapter-banner .chapter-title').textContent()).includes('الباب المقفول'), 'the first chapter banner did not appear')
+  assert(await page.locator('[data-arrival]').isHidden() && await page.locator('.chapter-banner.in').count() === 0, 'map interactions left a competing arrival or chapter card')
   const guardedDebug = await page.evaluate(() => {
     window.__ltt.selectPlace('raml_stop')
     window.__ltt.useHotspot('hs_bus_city')
@@ -314,8 +316,14 @@ try {
     })
     throw new Error(`zero-size map refit did not restore the current marker: ${JSON.stringify(mapState)}`)
   }
-  await panMapAway()
-  assert(!await markerVisible(), 'second pan did not move the current place out of view before reopening')
+  // Drag/zoom was tested above. This independent scenario only needs a settled,
+  // deliberately off-screen current marker before the real scene/map tab round trip.
+  await page.waitForFunction(() => !window.__ltt.investigation.realMap.fitFrame)
+  await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap.map
+    map.stop().panBy([map.getSize().x * 2, map.getSize().y], { animate: false })
+  })
+  assert(!await markerVisible(), 'reopen scenario did not start with the current place off screen')
   await page.locator('.inv-nav-btn').first().click()
   await page.locator('.inv-nav-btn').nth(1).click()
   await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 10_000 })
@@ -485,10 +493,12 @@ try {
       documentOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     }
   })
-  assert(narrowMail.ariaLabel === 'الجوابات' && narrowMail.description === '١ جواب غير مقروء', `screen-reader mail name or unread count is incomplete: ${JSON.stringify(narrowMail)}`)
+  const unread = await page.evaluate(() => window.__ltt.letters.unreadCount(window.__ltt.session))
+  const expectedMail = `${new Intl.NumberFormat('ar-EG').format(unread)} ${unread === 1 ? 'جواب غير مقروء' : 'جوابات غير مقروءة'}`
+  assert(unread > 0 && narrowMail.ariaLabel === 'الجوابات' && narrowMail.description === expectedMail, `screen-reader mail name or unread count is incomplete: ${JSON.stringify(narrowMail)}`)
   assert(narrowMail.fullLabelDisplay === 'none' && narrowMail.fullLabelText === 'الجوابات' && narrowMail.shortDisplay !== 'none' && narrowMail.shortText === 'جواب' && narrowMail.shortHidden === 'true', `320px mail label did not use the compact visual form: ${JSON.stringify(narrowMail)}`)
   assert(narrowMail.shortRect.left >= narrowMail.button.left && narrowMail.shortRect.right <= narrowMail.button.right && narrowMail.badge.left >= narrowMail.button.left && narrowMail.badge.right <= narrowMail.button.right && !narrowMail.documentOverflow, `320px mail action or badge overflows its touch target: ${JSON.stringify(narrowMail)}`)
-  assert(await page.getByRole('navigation', { name: 'اختصارات التحقيق' }).getByRole('button', { name: 'الجوابات', description: '١ جواب غير مقروء' }).count() === 1, 'the compact mail action does not expose the full accessible name and unread count')
+  assert(await page.getByRole('navigation', { name: 'اختصارات التحقيق' }).getByRole('button', { name: 'الجوابات', description: expectedMail }).count() === 1, 'the compact mail action does not expose the full accessible name and unread count')
   await page.screenshot({ path: `${out}/05-mail-320.png` })
   await narrowMailButton.click()
   assert(await page.locator('.casefile .cf-tab[data-tab="letters"][aria-selected="true"]').count() === 1, 'the 320px mail button did not open the answers tab')
@@ -529,7 +539,7 @@ try {
   assert(await page.locator('.suspect-file').first().locator('.suspect-notes li').count() >= 0, 'suspect notes are not rendered')
   await page.screenshot({ path: `${out}/05f-organizer.png` })
   await page.locator('.org-tab').filter({ hasText: 'الخط الزمني' }).click()
-  assert(await page.locator('.tl-item.gap').count() >= 5 && await page.locator('.tl-item').count() === 9, 'timeline gaps are missing')
+  assert(await page.locator('.tl-item.gap').count() === 1 && await page.locator('.tl-item.known').count() === 0, 'consecutive unknown moments must be one spoiler-free gap')
   await page.screenshot({ path: `${out}/05g-timeline.png` })
   await page.locator('.org-tab').filter({ hasText: 'الأوسمة' }).click()
   assert(await page.locator('.badge').count() === 6, 'badges are missing')
