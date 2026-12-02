@@ -1,0 +1,84 @@
+/* The first knot is a discovery, not a reward notification. Native dialog owns focus. */
+dialog.first-evidence {
+  --first-ink: #f5ebdb;
+  --first-muted: #c5b9a5;
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--first-ink);
+  background: #171a18;
+  border: 1px solid #8d7952;
+  border-radius: 20px;
+  box-shadow: 0 28px 100px #0009;
+  font-family: inherit;
+  text-align: start;
+  pointer-events: auto;
+  animation: first-evidence-enter 180ms ease-out;
+}
+dialog.first-evidence[open], dialog.first-evidence::backdrop { pointer-events: auto; }
+dialog.first-evidence::backdrop { background: rgb(5 10 9 / 88%); }
+.first-evidence-layout { display: grid; grid-template-columns: 1.05fr 1fr; direction: ltr; }
+.first-evidence-art {
+  margin: 0;
+  min-height: 420px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #090c0a;
+  overflow: hidden;
+}
+.first-evidence-art img { display: block; width: 100%; height: auto; max-height: 620px; object-fit: contain; }
+.first-evidence-copy { direction: rtl; padding: clamp(22px, 3.4vw, 40px); align-self: center; }
+.first-evidence-eyebrow { color: #d6b77b; font-size: .85rem; letter-spacing: .02em; }
+.first-evidence-title { margin: 8px 0 14px; color: var(--first-muted); font-size: 1rem; }
+.first-evidence-copy h2 { margin: 0; font-size: clamp(1.7rem, 3vw, 2.35rem); line-height: 1.5; font-weight: 800; }
+.first-evidence-lead { margin: 16px 0 24px; color: var(--first-muted); line-height: 1.8; font-size: 1rem; }
+.first-evidence-actions { display: grid; gap: 10px; }
+.first-evidence button, .first-evidence summary {
+  font: inherit;
+  line-height: 1.5;
+  min-height: 48px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.first-evidence button { border-radius: 10px; padding: 12px 16px; white-space: normal; }
+.first-evidence-primary { background: #dec38a; color: #1b211c; border: 1px solid #dec38a; font-weight: 800 !important; }
+.first-evidence-secondary { background: transparent; color: var(--first-ink); border: 1px solid #746a58; }
+.first-evidence button:hover { filter: brightness(1.1); }
+.first-evidence button:focus-visible, .first-evidence summary:focus-visible { outline: 3px solid #f3d69d; outline-offset: 4px; }
+.first-evidence-copy h2:focus { outline: none; }
+.first-evidence-inspect { margin-top: 18px; border-top: 1px solid #ffffff20; color: var(--first-muted); }
+.first-evidence-inspect summary { padding-block: 12px; }
+.first-evidence-inspect p, .first-evidence-voice-status { font-size: .95rem; line-height: 1.8; }
+.first-evidence-voice-status { padding: 12px; background: #ffffff08; border-inline-start: 2px solid #d6b77b; }
+.first-evidence-exit { margin-top: 4px; width: 100%; background: transparent; color: var(--first-muted); border: 1px solid transparent; }
+/* Remove live-region competition as well as visible overlays. Errors are replayed after dismissal. */
+body.first-evidence-active .tutorial-layer,
+body.first-evidence-active .hud,
+body.first-evidence-active .save-chip,
+body.first-evidence-active .chapter-banner,
+body.first-evidence-active .arrival-card,
+body.first-evidence-active .letter-notice { display: none !important; }
+@keyframes first-evidence-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 680px) {
+  dialog.first-evidence { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 14px; }
+  .first-evidence-layout { grid-template-columns: 1fr; }
+  .first-evidence-art { min-height: 0; height: clamp(180px, 34dvh, 310px); }
+  .first-evidence-art img { width: 100%; height: 100%; object-fit: contain; }
+  .first-evidence-copy { padding: 20px; }
+  .first-evidence-copy h2 { font-size: 1.65rem; }
+  .first-evidence-lead { margin: 10px 0 18px; }
+}
+@media (max-height: 500px) and (min-width: 681px) {
+  .first-evidence-art { min-height: 0; position: sticky; top: 0; height: calc(100dvh - 34px); }
+  .first-evidence-art img { height: 100%; }
+  .first-evidence-copy { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.first-evidence { animation: none; } }
+body.reduced-motion dialog.first-evidence { animation: none; }
+body.high-contrast dialog.first-evidence { border-color: #fff; --first-muted: #eee; }

@@ -1,3 +1,6 @@
+import { PLACE_LIST } from '../data/places'
+import type { Profile } from '../services/profiles'
+
 export type StoryTitleResume = {
   source: 'story'
   profileId: string
@@ -31,6 +34,28 @@ export type AtlasTitleResume = {
 }
 
 export type TitleResume = StoryTitleResume | AtlasTitleResume
+
+/** A sidecar is copy, not proof of progress. Resolve the place from the readable save itself. */
+export function resolveStoryTitleResume(resume: StoryTitleResume, profile: Profile | undefined): StoryTitleResume | undefined {
+  if (!profile || profile.id !== resume.profileId || !storyHasStarted(profile.progress)) return undefined
+  const { zone, x, z } = profile.progress.position
+  if ((zone !== 'abis' && zone !== 'city') || !Number.isFinite(x) || !Number.isFinite(z)) return undefined
+  // Match the world's restore location selection, without loading a session or changing the save.
+  const places = PLACE_LIST.filter(place => place.district === zone)
+  const place = places.reduce<(typeof places)[number] | undefined>((nearest, candidate) =>
+    !nearest || Math.hypot(candidate.pos.x - x, candidate.pos.z - z) < Math.hypot(nearest.pos.x - x, nearest.pos.z - z)
+      ? candidate : nearest, undefined)
+  if (!place) return undefined
+  const sameCase = profile.progress.caseId === resume.caseId
+  return {
+    ...resume, playerName: profile.avatar.name, caseId: profile.progress.caseId,
+    locationId: place.id, locationLabel: place.name,
+    // Old discoveries/objectives must not survive a case switch or a stale location bookmark.
+    lastDiscovery: sameCase ? resume.lastDiscovery : undefined,
+    goal: sameCase && place.id === resume.locationId ? resume.goal : undefined,
+    updatedAt: profile.updatedAt,
+  }
+}
 
 type TitleMeta = {
   source?: 'story' | 'atlas'
@@ -152,7 +177,7 @@ function deskObservation(value: unknown): string | undefined {
 /** Read the last active source and merge it with the current compact atlas state. */
 export function readTitleResume(): TitleResume | undefined {
   const meta = readMeta()
-  if (meta.source === 'story' && validText(meta.profileId) && validText(meta.locationId) && validText(meta.locationLabel)) {
+  if (meta.source === 'story' && meta.started === true && validText(meta.profileId) && validText(meta.locationId) && validText(meta.locationLabel)) {
     return {
       source: 'story', profileId: meta.profileId, playerName: validText(meta.playerName) ? meta.playerName : 'المحقق',
       caseId: validText(meta.caseId) ? meta.caseId : 'case01', caseTitle: validText(meta.caseTitle) ? meta.caseTitle : 'ملف القضية',
@@ -299,7 +324,9 @@ export function storyHasStarted(progress: {
   const snapshot = progress.case
   return Boolean(
     snapshot?.evidence?.length || snapshot?.deductions?.length || snapshot?.caseLog?.length ||
-    (typeof progress.playMs === 'number' && progress.playMs > 0) || progress.tutorial?.completed ||
-    (progress.position && (progress.position.x !== 30 || progress.position.z !== 232)),
+    (typeof progress.playMs === 'number' && Number.isFinite(progress.playMs) && progress.playMs > 0) || progress.tutorial?.completed === true ||
+    (progress.position && typeof progress.position.x === 'number' && Number.isFinite(progress.position.x) &&
+      typeof progress.position.z === 'number' && Number.isFinite(progress.position.z) &&
+      (progress.position.x !== 30 || progress.position.z !== 232)),
   )
 }

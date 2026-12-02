@@ -144,5 +144,15 @@ describe('title resume sidecar', () => {
   it('does not mark a new profile as started until real progress exists', () => {
     expect(storyHasStarted({ case: { evidence: [], deductions: [], caseLog: [] }, playMs: 0, tutorial: { completed: false }, position: { x: 30, z: 232 } })).toBe(false)
     expect(storyHasStarted({ case: { evidence: [], deductions: [], caseLog: [{ kind: 'dialogue' }] }, playMs: 0, tutorial: { completed: false }, position: { x: 30, z: 232 } })).toBe(true)
+    expect(storyHasStarted({ position: {} })).toBe(false)
+    expect(storyHasStarted({ playMs: Number.POSITIVE_INFINITY, position: { x: Number.NaN, z: 0 } })).toBe(false)
+  })
+
+  it('does not manufacture started story progress from an incomplete or fresh sidecar', () => {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+    storage.setItem(TITLE_RESUME_KEY, JSON.stringify({ source: 'story', profileId: 'p1', locationId: 'mahmoud_house', locationLabel: 'بيت محمود', started: false }))
+    expect(readTitleResume()).toBeUndefined()
+    storage.setItem(TITLE_RESUME_KEY, JSON.stringify({ source: 'story', profileId: 'p1', started: true }))
+    expect(readTitleResume()).toBeUndefined()
   })
 })

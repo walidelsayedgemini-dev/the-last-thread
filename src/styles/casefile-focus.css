@@ -1,0 +1,87 @@
+/* Scoped presentation-only onboarding; the full dossier and board keep their own layout. */
+#ui > .casefile .cf-stage-controls[hidden],
+#ui > .casefile .cf-tabs[hidden],
+#ui > .casefile .cf-tab-scroll-hint[hidden] { display: none; }
+#ui > .casefile .cf-stage-controls {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px 16px; padding: 10px 18px; border-bottom: 1px solid #dfb77a26;
+}
+#ui > .casefile .cf-stage-controls small { color: #c9bca9; font-size: .8rem; }
+#ui > .casefile .cf-full-toggle {
+  min-height: 44px; padding: 8px 16px; border: 1px solid #cbae795c; border-radius: 7px;
+  background: #30271e; color: #f5dfb9; cursor: pointer; font: inherit;
+}
+#ui > .casefile.cf-focused { align-items: center; justify-items: center; }
+#ui > .casefile.cf-focused .cf-folder {
+  width: min(760px, 100%); height: auto; max-height: calc(100dvh - 24px);
+  grid-template-rows: auto auto minmax(0, 1fr); border-top-color: #963743;
+  background: radial-gradient(ellipse at 85% 5%, #4d31213d, transparent 65%), #191410;
+}
+#ui > .casefile.cf-focused .cf-head { padding: 12px 18px; }
+#ui > .casefile.cf-focused .cf-title { min-width: 0; }
+#ui > .casefile.cf-focused .cf-title b { white-space: normal; overflow-wrap: anywhere; }
+#ui > .casefile.cf-focused .cf-page { padding: 20px; max-height: calc(100dvh - 180px); }
+#ui > .casefile .cf-focus-card { min-width: 0; }
+#ui > .casefile .cf-focus-kicker { color: #e5b775; letter-spacing: .06em; }
+#ui > .casefile .cf-focus-title { font-size: clamp(1.3rem, 3vw, 1.85rem); margin: 5px 0 18px; line-height: 1.5; color: #faebd5; }
+#ui > .casefile .cf-focus-clue { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+#ui > .casefile .cf-focus-art {
+  display: flex; flex-direction: column; width: 100%; padding: 8px; gap: 7px;
+  border: 1px solid #e1bc8052; border-radius: 9px; background: #0e0c0a;
+  color: #dcc8a7; font: inherit; cursor: zoom-in; box-shadow: 0 8px 24px #0005;
+}
+#ui > .casefile .cf-focus-art img { width: 100%; height: 220px; object-fit: contain; border-radius: 4px; }
+#ui > .casefile .cf-focus-art span { font-size: .75rem; }
+#ui > .casefile .cf-focus-placeholder { min-height: 180px; align-items: center; justify-content: center; font-size: 3rem; cursor: default; }
+#ui > .casefile .cf-focus-copy > p { margin: 0 0 14px; line-height: 1.85; color: #e2d5c2; }
+#ui > .casefile .cf-focus-question { padding: 12px 15px; border-inline-start: 3px solid #c15d67; background: #712c3326; border-radius: 5px; }
+#ui > .casefile .cf-focus-question small { color: #d7b57e; }
+#ui > .casefile .cf-focus-question p { margin: 6px 0 0; font-size: 1.1rem; line-height: 1.8; color: #fff0da; }
+#ui > .casefile .cf-focus-details { margin-top: 12px; color: #cfbfa8; }
+#ui > .casefile .cf-focus-details summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+#ui > .casefile .cf-focus-details p { line-height: 1.8; }
+#ui > .casefile .cf-focus-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+#ui > .casefile :is(.cf-focus-actions button, .cf-link-evidence, .board-context-actions button) { min-height: 44px; white-space: normal; }
+#ui > .casefile .cf-focus-next { display: block; color: #bfae96; line-height: 1.7; margin-top: 10px; }
+#ui > .casefile .cf-focus-empty { padding-block: 12px; line-height: 1.9; color: #dbcbb4; }
+#ui > .casefile .board-page.has-link-context {
+  grid-template-areas: 'help help' 'context context' 'progress progress' 'note note' 'tray tray' 'result result' 'detail detail' 'wall side' 'return return';
+}
+#ui > .casefile .board-evidence-return { grid-area: return; justify-self: start; min-height: 44px; }
+#ui > .casefile .board-link-context {
+  grid-area: context; display: flex; flex-wrap: wrap; justify-content: space-between;
+  gap: 14px; padding: 14px 16px; border: 1px solid #c76b735c; border-inline-start: 3px solid #c76b73;
+  border-radius: 8px; background: #331c20; min-width: 0;
+}
+#ui > .casefile .board-link-context > div:first-child { flex: 1 1 240px; min-width: 0; }
+#ui > .casefile .board-link-context small { display: block; color: #d7baa3; line-height: 1.7; }
+#ui > .casefile .board-link-context b { display: block; color: #f8e2be; margin-top: 4px; }
+#ui > .casefile .board-selected-question { margin: 8px 0; color: #fff0da; font-size: 1.05rem; line-height: 1.8; overflow-wrap: anywhere; }
+#ui > .casefile .board-context-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#ui > .casefile :is(.cf-full-toggle, .cf-focus-art, .cf-focus-details summary, .cf-link-evidence, .board-context-actions button):focus-visible {
+  outline: 3px solid #f4d28e; outline-offset: 3px;
+}
+#ui > .casefile :is(.board-link-context, .cf-focus-title):focus { outline: 2px solid #f4d28e; outline-offset: 3px; }
+@media (max-width: 720px), (pointer: coarse) {
+  #ui > .casefile .board-page.has-link-context {
+    grid-template-areas: 'help' 'context' 'progress' 'note' 'tray' 'result' 'detail' 'wall' 'side' 'return';
+  }
+  #ui > .casefile .board-link-context { position: sticky; top: 0; z-index: 7; }
+  #ui > .casefile .board-page.has-link-context .board-tray.selecting { position: static; }
+}
+@media (max-height: 520px) {
+  #ui > .casefile .board-link-context { position: static; }
+}
+@media (max-width: 560px) {
+  #ui > .casefile.cf-focused { padding: 8px; }
+  #ui > .casefile.cf-focused .cf-head { gap: 9px; padding: 9px 12px; }
+  #ui > .casefile.cf-focused .cf-stamp { display: none; }
+  #ui > .casefile .cf-stage-controls { padding: 8px 12px; gap: 6px; }
+  #ui > .casefile.cf-focused .cf-page { padding: 14px; max-height: calc(100dvh - 164px); }
+  #ui > .casefile .cf-focus-title { margin-bottom: 10px; }
+  #ui > .casefile .cf-focus-clue { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #ui > .casefile .cf-focus-art img { height: clamp(130px, 28dvh, 190px); }
+  #ui > .casefile .cf-focus-actions { flex-direction: column; margin-top: 14px; }
+  #ui > .casefile .cf-focus-actions button { width: 100%; }
+  #ui > .casefile .board-link-context { padding: 12px; }
+}

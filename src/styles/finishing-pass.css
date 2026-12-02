@@ -139,11 +139,28 @@
 
 /* Give the spoken line and reply choices their own clear paper-on-ink hierarchy. */
 #ui > .dialogue .dlg-box {
-  background: linear-gradient(150deg, #14212af5, #0b1117f8 72%);
-  border-color: #718087;
+  background: #141c20;
+  border: 1px solid #616764;
+  border-block-start: 2px solid #b59a6b;
   box-shadow: 0 -16px 48px #000d, inset 0 1px #ffffff12;
   scrollbar-color: #91774f #0b1117;
 }
+
+#ui > .dialogue .dlg-speaker { align-items: center; gap: 8px 10px; }
+.dlg-identity { flex: 1 1 9rem; min-width: 0; display: grid; gap: .1em; }
+#ui > .dialogue .dlg-name { color: #ffe5b0; font-family: var(--display); font-size: 1.28rem; font-weight: 850; line-height: 1.5; }
+#ui > .dialogue .dlg-role { color: #c9d1cb; font-size: .85rem; line-height: 1.5; }
+.dlg-role:empty { display: none; }
+#ui > .dialogue .dlg-text { color: #fff4df; font-weight: 500; line-height: 1.9; font-style: normal; overflow-wrap: anywhere; }
+.dlg-text-wrap { border-block-start: 1px solid #394243; padding-block-start: .55rem; }
+/* Scene-level decoration must not cover testimony or a reading surface. Keep save failures visible. */
+#ui:has(> :is(.dialogue, .casefile):not([hidden])) > :is(.arrival-card, .chapter-banner, .tutorial-layer, .save-chip[data-state='saved']) { display: none; }
+#ui > .dialogue .dlg-hint { font-size: .78rem; color: #cbbea5; }
+.dlg-spoken-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#ui > .dialogue.tense .dlg-box { border-block-start-color: #e77b7d; }
+#ui > .dialogue .dlg-choice:focus-visible { outline: 2px solid #ffe5b0; outline-offset: 2px; }
+body.high-contrast #ui > .dialogue .dlg-box { background: #000; border-color: #fff; }
+body.high-contrast #ui > .dialogue :is(.dlg-text, .dlg-role, .dlg-hint) { color: #fff; }
 
 #ui > .dialogue .dlg-choice {
   border-inline-start: 3px solid #65b9be;
@@ -164,6 +181,10 @@
     padding-bottom: max(10px, var(--safe-b, 0px));
   }
 
+  #ui > .dialogue .dlg-text { font-size: calc(1.12rem * var(--text-scale, 1)); }
+  #ui > .dialogue .dlg-name { font-size: 1.2rem; }
+  #ui > .dialogue .dlg-history-toggle { margin-inline-start: 0; }
+
   #ui > .dialogue .dlg-choice {
     min-height: 52px;
     line-height: 1.6;
@@ -172,6 +193,12 @@
   #ui > .dialogue .dlg-history-panel {
     max-height: min(21dvh, 160px);
   }
+}
+
+/* When answers fill the bottom of a portrait phone, keep the witness above them. */
+@media (max-width: 760px) and (orientation: portrait) {
+  #ui > .dialogue:has(.dlg-choice) .dlg-art.npc { top: max(var(--safe-t, 0px), 8dvh); bottom: auto; left: -4%; height: clamp(225px, 43dvh, 440px); }
+  #ui > .dialogue:has(.dlg-choice) .dlg-art.player { top: 13dvh; bottom: auto; right: -5%; height: clamp(160px, 29dvh, 290px); }
 }
 
 /* The later short-screen rules in dialogue.css used desktop portrait heights on landscape phones. */

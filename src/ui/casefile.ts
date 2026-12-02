@@ -19,6 +19,7 @@ import { onSwipe, type LensView } from './extras'
 import type { StoryDirector } from './storyView'
 import { CHARACTER_ART } from './visualAssets'
 import '../styles/thread-map-refine.css'
+import '../styles/casefile-focus.css'
 
 type Tab = 'letters' | 'evidence' | 'people' | 'objectives' | 'board' | 'journal' | 'organizer' | 'life' | 'map' | 'calendar'
 type LifeView = 'paths' | 'yassin' | 'mahmoud' | 'alex'
@@ -64,6 +65,9 @@ export class CaseFileView {
   private readonly tabsEl: HTMLElement
   private readonly tabsWrap: HTMLElement
   private readonly tabsHint: HTMLElement
+  private readonly stageControls: HTMLElement
+  private fullFileExpanded = false
+  private linkingOrigin?: EvidenceId
   private session?: Session
   private shownCase?: string
   private tab: Tab = 'board'
@@ -92,7 +96,8 @@ export class CaseFileView {
   constructor(private readonly d: CaseFileDeps) {
     this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist', 'aria-label': 'أقسام ملف القضية' })
     this.tabsHint = h('small', { class: 'cf-tab-scroll-hint', 'aria-hidden': true })
-    this.tabsWrap = h('div', { class: 'cf-tabs-wrap' }, this.tabsEl, this.tabsHint)
+    this.stageControls = h('div', { class: 'cf-stage-controls' })
+    this.tabsWrap = h('div', { class: 'cf-tabs-wrap' }, this.stageControls, this.tabsEl, this.tabsHint)
     this.pageEl = h('div', { class: 'cf-page', id: 'cf-panel', role: 'tabpanel', tabindex: 0 })
     this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-label': 'ملف القضية' },
       h('div', { class: 'cf-folder' },
@@ -141,6 +146,9 @@ export class CaseFileView {
       this.journalFilter = 'all'
       this.expandedEvidence = undefined
       this.tried.clear()
+      this.fullFileExpanded = false
+      this.linkingOrigin = undefined
+      delete this.el.dataset.casefileStage
       this.selected = undefined
       this.fresh = undefined
       this.lastPair = undefined
@@ -192,8 +200,8 @@ export class CaseFileView {
   /** Swipe left/right on touch screens to move between tabs (the board keeps its own drag). */
   private swipeTab(dir: 1 | -1): void {
     const s = this.session
-    if (!s || this.tab === 'board') return
-    const tabs = (this.d.simple() ? TABS.filter(([id]) => !SIMPLE_HIDDEN.includes(id)) : TABS).map(([id]) => id)
+    if (!s || this.tab === 'board' || this.isFocused(s)) return
+    const tabs = this.availableTabs(s).map(([id]) => id)
     const next = tabs[tabs.indexOf(this.tab) + dir]
     if (next) { this.d.audio.play('paper'); this.setTab(next) }
   }
@@ -221,23 +229,108 @@ export class CaseFileView {
     else { this.d.audio.play('paper'); this.setTab(tab, true) }
   }
   private setTab(tab: Tab, restoreTabFocus = false): void {
+    if (this.session && this.isFocused(this.session) && tab !== 'board' && tab !== 'evidence') this.fullFileExpanded = true
     this.tab = tab
     this.render()
     if (restoreTabFocus) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.focus({ preventScroll: true })
   }
 
+  /** Presentation only: never add onboarding flags to the save or hide later cases. */
+  private isEarly(s: Session): boolean {
+    return s.caseId === 'case01' && s.state.evidence.size < 2 && !s.state.flags.has('case_solved')
+  }
+
+  private isFocused(s: Session): boolean {
+    return this.isEarly(s) && !this.fullFileExpanded
+  }
+
+  private availableTabs(s: Session): [Tab, string][] {
+    // The explicit full-file route really includes every section, even in simple mode.
+    return this.isEarly(s) && this.fullFileExpanded ? TABS : this.d.simple()
+      ? TABS.filter(([id]) => !SIMPLE_HIDDEN.includes(id) || (id === 'calendar' && s.mode === 'realistic'))
+      : TABS
+  }
+
+  private toggleFullFile(): void {
+    this.fullFileExpanded = !this.fullFileExpanded
+    this.selected = undefined
+    this.linkingOrigin = undefined
+    this.tab = this.fullFileExpanded ? 'board' : 'evidence'
+    this.d.audio.play('paper')
+    this.render()
+    this.stageControls.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  }
+
+  /** Set one starting clue directly; pick() could accidentally tie a stale selection. */
+  private linkFromEvidence(id: EvidenceId): void {
+    const s = this.session
+    if (!s || !s.engine.has(id)) return
+    this.selected = id
+    this.linkingOrigin = id
+    this.lastPair = undefined
+    this.comparisonOpen = false
+    this.flash = undefined
+    this.fresh = undefined
+    window.clearTimeout(this.freshTimer)
+    this.focusDeduction = undefined
+    if (this.isEarly(s)) this.fullFileExpanded = true
+    this.setNote(s.state.evidence.size < 2 ? 'الدليل ده جاهز للربط. ارجع للتحقيق واجمع دليل تاني الأول.' : '', 'info')
+    this.d.audio.play('pin')
+    this.setTab('board')
+    this.pageEl.scrollTop = 0
+    this.pageEl.querySelector<HTMLElement>('.board-link-context')?.focus({ preventScroll: true })
+  }
+
+  private returnToEvidence(id: EvidenceId): void {
+    const s = this.session
+    if (!s) return
+    this.selected = undefined
+    this.linkingOrigin = undefined
+    this.evidenceFilter = 'all'
+    this.expandedEvidence = id
+    if (this.isEarly(s)) this.fullFileExpanded = false
+    this.setTab('evidence')
+    this.pageEl.scrollTop = 0
+    this.pageEl.querySelector<HTMLElement>(this.isFocused(s) ? '.cf-focus-title' : `[aria-controls="ev-record-${id}"]`)?.focus({ preventScroll: true })
+  }
+
   private render(): void {
     const s = this.session
     if (!s) return
+    const focused = this.isFocused(s)
+    const leavingFocus = this.el.dataset.casefileStage === 'focus' && !this.isEarly(s)
+    this.el.dataset.casefileStage = focused ? 'focus' : 'full'
+    this.el.classList.toggle('cf-focused', focused)
+    if (leavingFocus) this.tab = 'board'
+    this.tabsEl.hidden = focused
+    this.tabsHint.hidden = focused
+    this.stageControls.hidden = !this.isEarly(s)
+    setChildren(this.stageControls, this.isEarly(s) && h('button', {
+      type: 'button', class: 'cf-full-toggle', 'data-casefile-action': 'toggle-full',
+      'aria-expanded': String(this.fullFileExpanded), 'aria-controls': 'cf-panel',
+      onclick: () => this.toggleFullFile(),
+    }, focused ? 'الملف الكامل' : 'ارجع للدليل الأول'),
+      focused && h('small', null, 'خطوة واحدة في كل مرة'))
     const chapterAt = this.d.story.chapterIndex(s)
     const story = storyForCase(s.caseId)
     const chapterEl = this.el.querySelector('#cf-chapter')
     if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${story.chapters[chapterAt].title}`
+    if (focused) {
+      this.tab = 'evidence'
+      setChildren(this.tabsEl)
+      this.tabsWrap.classList.remove('has-overflow')
+      this.tabsHint.textContent = ''
+      this.pageEl.setAttribute('role', 'region')
+      this.pageEl.setAttribute('aria-label', 'أول خيط في القضية')
+      this.pageEl.removeAttribute('aria-labelledby')
+      setChildren(this.pageEl, this.focusedEvidence(s))
+      return
+    }
+    this.pageEl.setAttribute('role', 'tabpanel')
+    this.pageEl.removeAttribute('aria-label')
     const unread = this.tab === 'journal' ? 0 : this.d.story.unreadCount(s)
     const mail = this.d.letters.unreadCount(s)
-    const tabs = this.d.simple()
-      ? TABS.filter(([id]) => !SIMPLE_HIDDEN.includes(id) || (id === 'calendar' && s.mode === 'realistic'))
-      : TABS
+    const tabs = this.availableTabs(s)
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'board'
     setChildren(this.tabsEl, tabs.map(([id, label]) =>
       h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, id: `cf-tab-${id}`, 'data-tab': id, role: 'tab', 'aria-controls': 'cf-panel', 'aria-selected': String(id === this.tab), 'aria-keyshortcuts': id === 'objectives' ? 'J' : undefined, onclick: () => { this.d.audio.play('ui'); this.setTab(id, true) } },
@@ -255,6 +348,34 @@ export class CaseFileView {
   }
 
   // ---- Evidence -----------------------------------------------------------------------------------------------------
+
+  private focusedEvidence(s: Session): HTMLElement {
+    const id = s.state.evidence.keys().next().value as EvidenceId | undefined
+    const e = id ? s.engine.evidenceInfo(id) : undefined
+    const art = e && evidenceVisual(e.id, e.title)
+    return h('section', { class: 'cf-focus-card', 'data-focused-evidence-id': e?.id },
+      h('small', { class: 'cf-focus-kicker' }, 'أول خيط'),
+      h('h2', { class: 'cf-focus-title', tabindex: -1 }, e ? e.title : 'كل حكاية بتبدأ بخيط'),
+      e ? h('div', { class: 'cf-focus-clue' },
+        art ? h('button', { type: 'button', class: 'cf-focus-art', 'aria-label': `افحص صورة ${e.title} بالعدسة`, onclick: (event: MouseEvent) => this.d.lens.show(art, e.title, e.summary, s.fill(e.detail), event.currentTarget as HTMLElement) },
+          h('img', { src: art.src, alt: art.alt, decoding: 'async' }), h('span', null, 'افحص بالعدسة'))
+          : h('div', { class: 'cf-focus-art cf-focus-placeholder', 'aria-hidden': true }, KIND_ICON[e.kind]),
+        h('div', { class: 'cf-focus-copy' },
+          h('p', null, s.fill(e.summary)),
+          h('div', { class: 'cf-focus-question' }, h('small', null, 'سؤال الدليل'), h('p', null, e.question ? s.fill(e.question.text) : 'إيه اللي ممكن يفسّر الدليل ده؟')),
+          h('details', { class: 'cf-focus-details', ontoggle: (event: Event) => {
+            if ((event.currentTarget as HTMLDetailsElement).open && !s.state.reviewedEvidence.has(e.id)) { s.state.reviewedEvidence.add(e.id); s.save() }
+          } }, h('summary', null, 'اقرأ تفاصيل الدليل'), clueDetail(e.id), h('p', null, s.fill(e.detail)))))
+        : h('p', { class: 'cf-focus-empty' }, 'افحص المكان أو كلّم الموجودين. أول دليل تلاقيه هيفتح لك سؤال تبدأ منه.'),
+      h('div', { class: 'cf-focus-actions' },
+        h('button', { type: 'button', class: 'btn primary', 'data-casefile-action': 'continue-investigation', onclick: () => this.close() }, e ? 'كمّل التحقيق — دوّر على دليل تاني' : 'ارجع للتحقيق'),
+        e && this.linkButton(e.id)),
+      e && h('small', { class: 'cf-focus-next' }, 'الربط بيبدأ لما تلاقي دليل تاني. وكل أقسام الملف متاحة فوق لو محتاجها.'))
+  }
+
+  private linkButton(id: EvidenceId): HTMLElement {
+    return h('button', { type: 'button', class: 'tray-btn cf-link-evidence', 'data-link-evidence-id': id, onclick: () => this.linkFromEvidence(id) }, 'اربط بدليل تاني')
+  }
 
   private evidence(s: Session): HTMLElement {
     const all = s.engine.file.evidence
@@ -344,6 +465,7 @@ export class CaseFileView {
         h('p', { class: 'ev-sum' }, e.summary),
         h('p', { class: 'ev-detail' }, e.detail),
         e.question && h('p', { class: 'ev-question' }, h('strong', null, 'سؤال الدليل '), s.fill(e.question.text)),
+        this.linkButton(e.id),
         h('footer', null, at !== undefined ? `وقت العثور: ${formatDateTime(at)}` : '')))
   }
 
@@ -533,13 +655,21 @@ export class CaseFileView {
         h('button', { class: 'tray-btn', disabled: !selectedEvidence, onclick: () => { if (selId) this.pick(selId) } }, 'إلغاء التحديد'),
         h('button', { class: 'tray-btn board-reorder', onclick: () => { this.pos.clear(); this.d.audio.play('paper'); this.render() } }, 'ترتيب الكروت'))) : undefined
 
-    return h('div', { class: 'board-page' },
+    return h('div', { class: `board-page${sel || this.linkingOrigin ? ' has-link-context' : ''}` },
       h('div', { class: 'board-help' },
         h('p', { 'aria-live': 'polite' }, found.length === 0 ? 'سجل الخيوط هيتكوّن مع كل دليل جديد.'
           : found.length < 2 ? 'اتسجل أول دليل. اجمع دليلًا تانيًا عشان تبدأ الربط.'
             : selectedEvidence ? `١. اتحدد «${selectedEvidence.title}». ٢. اضغط على الدليل التاني.`
               : '١. اضغط على دليل. ٢. اضغط على دليل تاني له علاقة بيه.'),
         found.length >= 2 && h('small', { class: 'board-drag-hint' }, 'السحب لترتيب الكروت بس؛ الربط بالضغط.')),
+      sel && h('section', { class: 'board-link-context', tabindex: -1, 'data-link-source-id': sel.id, 'aria-label': 'اختار الدليل الثاني' },
+        h('div', { role: 'status', 'aria-live': 'polite' },
+          h('small', null, 'الدليل الأول'), h('b', null, sel.title),
+          h('p', { class: 'board-selected-question' }, sel.question ? s.fill(sel.question.text) : 'إيه اللي ممكن يفسّر الدليل ده؟'),
+          h('small', null, found.length < 2 ? 'محتاج تلاقي دليل تاني الأول.' : 'اختار بنفسك دليل تاني من الكروت. الربط بالضغط، والسحب لترتيبها.')),
+        h('div', { class: 'board-context-actions' },
+          this.linkingOrigin && h('button', { type: 'button', class: 'tray-btn', 'data-casefile-action': 'return-evidence', onclick: () => this.returnToEvidence(this.linkingOrigin!) }, 'ارجع للدليل'),
+          found.length < 2 && h('button', { type: 'button', class: 'btn primary', onclick: () => this.close() }, 'ارجع للتحقيق'))),
       progress,
       this.note && h('p', { class: `board-note${this.noteKind ? ` ${this.noteKind}` : ''}`, role: 'status', 'aria-live': 'polite' }, this.note),
       tray,
@@ -551,6 +681,7 @@ export class CaseFileView {
           h('p', null, sel.detail)),
       wrap,
       pair && this.comparePair(s, pair),
+      !sel && this.linkingOrigin && h('button', { type: 'button', class: 'tray-btn board-evidence-return', 'data-casefile-action': 'return-evidence', onclick: () => this.returnToEvidence(this.linkingOrigin!) }, 'ارجع للدليل'),
       h('div', { class: 'board-side' },
         h('h4', null, 'الاستنتاجات'),
         this.deductionList(s, tied),

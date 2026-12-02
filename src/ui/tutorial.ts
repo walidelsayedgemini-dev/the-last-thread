@@ -58,6 +58,7 @@ type TutorialDeps = { onComplete: (skipped: boolean) => void }
 export class Tutorial {
   readonly el = h('div', { class: 'tutorial-layer', hidden: true, 'aria-live': 'polite', 'aria-atomic': 'true' })
   private running = false
+  private suspended = false
   private readonly completed = new Set<TutorialStage>()
   private placeId?: string
   private readonly spotlight = h('div', { class: 'tutorial-spotlight', 'aria-hidden': true })
@@ -96,9 +97,23 @@ export class Tutorial {
 
   stop(): void {
     this.running = false
+    this.suspended = false
     this.clearDescription()
     this.el.hidden = true
     cancelAnimationFrame(this.raf)
+  }
+
+  /** Preserve lesson state while a discovery owns attention and keyboard focus. */
+  suspend(): void {
+    this.suspended = true
+    cancelAnimationFrame(this.raf)
+    this.clearDescription()
+    this.el.hidden = true
+  }
+
+  resume(): void {
+    this.suspended = false
+    if (this.running) this.render()
   }
 
   action(action: TutorialAction): void {
@@ -135,14 +150,16 @@ export class Tutorial {
   }
 
   private position(): void {
-    if (!this.running) return
+    if (!this.running || this.suspended) return
     cancelAnimationFrame(this.raf)
     this.raf = requestAnimationFrame(() => {
-      if (!this.running) return
-      const covered = !!document.querySelector('.casefile:not([hidden]), .dialogue:not([hidden])')
+      if (!this.running || this.suspended) return
+      this.placeId = document.querySelector<HTMLElement>('.investigation:not([hidden])')?.dataset.place ?? this.placeId
+      const covered = !!document.querySelector('.casefile:not([hidden]), .dialogue:not([hidden]), .first-evidence[open], .shell:not([hidden])')
       this.el.classList.toggle('behind', covered)
       if (covered) {
         this.clearDescription()
+        this.el.hidden = true
         return
       }
       const current = getTutorialStep(this.placeId, this.completed)

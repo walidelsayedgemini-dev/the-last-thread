@@ -21,6 +21,7 @@ import type { CaseEvent } from './core/caseState'
 import { CHARACTER_LIST } from './data/characters'
 import { PATHS } from './data/life'
 import { PLACE_LIST, PLACES } from './data/places'
+import { storyForCase } from './data/caseStories'
 import type { CharacterId, Hotspot, PlaceId } from './data/types'
 import { Audio } from './engine/audio'
 import { GameLoop } from './engine/loop'
@@ -89,6 +90,8 @@ async function boot(): Promise<void> {
   let recapShown = false
   let endingTimer = 0
   let runtimeReady: Promise<void> = Promise.resolve()
+  let firstEvidenceQuiet = false
+  let deferredSaveWarning: 'degraded' | 'error' | undefined
 
   const offlineCaseId = () => session?.caseId ?? profiles.active?.progress.caseId
   const reportOfflinePack = (detail: Record<string, unknown>) => {
@@ -155,7 +158,10 @@ async function boot(): Promise<void> {
     a.click()
     window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
   })
-  onStorageDegraded = () => saveChip.flash('degraded')
+  onStorageDegraded = () => {
+    if (firstEvidenceQuiet) deferredSaveWarning = 'degraded'
+    else saveChip.flash('degraded')
+  }
   if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
   const fx = new FlashFx()
   const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
@@ -212,6 +218,35 @@ async function boot(): Promise<void> {
     onTextSize: () => { const order = ['normal', 'large', 'xlarge'] as const; settings.update({ textSize: order[(order.indexOf(settings.data.textSize) + 1) % 3] }); applySettings(settings.data); hud.toast('حجم الخط: ' + ({ normal: 'عادي', large: 'كبير', xlarge: 'كبير جدًا' })[settings.data.textSize], 'info') },
     isMuted: () => settings.data.muted,
     mailCount: () => (session ? letters.unreadCount(session) : 0),
+    onFirstEvidenceOpen: () => {
+      firstEvidenceQuiet = true
+      tutorial.suspend()
+      hud.show(false)
+      hud.el.querySelector('.toasts')?.replaceChildren()
+      story.hide()
+      arrival.hide()
+      letters.hideNotice()
+      if (saveChip.el.dataset.state === 'degraded' || saveChip.el.dataset.state === 'error') {
+        deferredSaveWarning = saveChip.el.dataset.state as 'degraded' | 'error'
+      }
+      saveChip.el.hidden = true
+      audio.stopVoice()
+      speech.stop()
+    },
+    onFirstEvidenceClose: () => {
+      firstEvidenceQuiet = false
+      hud.show(active && !paused && !investigation.el.hidden)
+      tutorial.resume()
+      if (deferredSaveWarning) {
+        saveChip.flash(deferredSaveWarning)
+        deferredSaveWarning = undefined
+      }
+      window.setTimeout(storyCheck, 350)
+    },
+    onFirstEvidenceVoice: () => {
+      const path = voicePath('case01', 'hs_mahmoud_voicemail', 0)
+      if (path) audio.playVoice(path)
+    },
   })
 
   let memoryView: MemoryView | undefined
@@ -342,6 +377,11 @@ async function boot(): Promise<void> {
 
   // ---- Flow ----------------------------------------------------------------------------------------------------
   const deps = () => ({ events, profiles, hints, now, onSave: (status: 'saved' | 'error') => {
+    if (firstEvidenceQuiet) {
+      if (storage instanceof LocalStorageAdapter && storage.isDegraded) deferredSaveWarning = 'degraded'
+      else if (status === 'error') deferredSaveWarning = 'error'
+      return
+    }
     if (storage instanceof LocalStorageAdapter && storage.isDegraded) saveChip.flash('degraded')
     else saveChip.flash(status)
   } })
@@ -468,7 +508,7 @@ async function boot(): Promise<void> {
 
   /** Chapter banner + journal notice; waits while a dialogue, file or pause screen is open. */
   function storyCheck(): void {
-    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
+    if (!session || !active || paused || firstEvidenceQuiet || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
     if (story.checkChapter(session)) {
       window.setTimeout(storyCheck, 6800)
       return
@@ -510,7 +550,7 @@ async function boot(): Promise<void> {
   }
 
   function showHelp(): void {
-    if (!session || !active) return
+    if (!session || !active || firstEvidenceQuiet) return
     settings.update({ helpSeen: true })
     help.show()
   }
@@ -537,13 +577,14 @@ async function boot(): Promise<void> {
   }
 
   function openCaseFile(): void {
-    if (!session || !active) return
+    if (!session || !active || firstEvidenceQuiet) return
     if (paused) {
       paused = false
       shell.go('none')
       loopRef?.resetAccumulator()
     }
     letters.hideNotice()
+    arrival.hide()
     caseFile.show(session)
     tutorial.action('casefile')
   }
@@ -551,6 +592,8 @@ async function boot(): Promise<void> {
   function pause(): void {
     if (!active || paused) return
     paused = true
+    investigation.dismissFirstEvidence()
+    tutorial.suspend()
     hud.show(false)
     letters.hideNotice()
     story.hide()
@@ -575,6 +618,7 @@ async function boot(): Promise<void> {
     audio.resumeAll()
     loopRef?.resetAccumulator()
     investigation.refresh()
+    tutorial.resume()
     window.setTimeout(storyCheck, 300)
   }
 
@@ -624,13 +668,33 @@ async function boot(): Promise<void> {
   }
 
   function handleCaseEvents(changes: CaseEvent[]): void {
+    const firstThread = session?.caseId === 'case01' && changes.some(change => change.type === 'evidence' && change.evidence.id === 'e_thread_door')
+    if (firstThread) {
+      firstEvidenceQuiet = true
+      investigation.revealFirstEvidence()
+      if (!investigation.firstEvidenceOpen) queueMicrotask(() => {
+        firstEvidenceQuiet = false
+        tutorial.resume()
+      })
+      // Keep the existing flags/rewards, but consume their notifications now rather than queueing
+      // a burst after dismissal. Journal entries remain unread and available in the case file.
+      if (session) {
+        const chapters = storyForCase(session.caseId).chapters.slice(0, story.chapterIndex(session) + 1)
+        session.engine.apply(chapters.filter(chapter => !session!.state.flags.has(`ch_seen_${chapter.id}`))
+          .map(chapter => ({ type: 'flag', id: `ch_seen_${chapter.id}` })))
+        story.collectJournal(session)
+        story.collectChoices(session)
+        story.collectQuests(session)
+        letters.collect(session, currentPlace)
+      }
+    }
     for (const change of changes) {
       if (change.type === 'evidence') {
         session?.recordCaseLog('evidence', change.evidence.id, currentPlace, false)
         audio.play('found')
         haptic('medium')
         buzz(30)
-        if (change.evidence.id !== 'e_thread_door' || session?.state.flags.has('zeinab_talked')) {
+        if (!firstThread || change.evidence.id !== 'e_thread_door') {
           hud.toast(`دليل جديد: ${change.evidence.title}`, 'evidence')
           fx.evidence(change.evidence.title, EVIDENCE_ART[change.evidence.id])
         }
@@ -654,7 +718,7 @@ async function boot(): Promise<void> {
   }
 
   function handleHotspot(hotspot: Hotspot, code?: string): void {
-    if (!session || !active || paused || !session.engine.hotspotAvailable(hotspot)) return
+    if (!session || !active || paused || firstEvidenceQuiet || !session.engine.hotspotAvailable(hotspot)) return
     const lockCode = hotspot.lockCode
     if (lockCode && code !== lockCode) {
       const currentSession = session
@@ -664,12 +728,13 @@ async function boot(): Promise<void> {
       return
     }
     audio.play('ui')
+    const openingThread = session.caseId === 'case01' && hotspot.id === 'hs_door_thread' && !session.state.evidence.has('e_thread_door')
+    if (openingThread) tutorial.suspend()
     if (hotspot.kind === 'inspect') tutorial.action('inspect')
     else if (hotspot.kind === 'photo') tutorial.action('photo')
-    const openingThread = hotspot.id === 'hs_door_thread' && !session.state.flags.has('zeinab_talked')
     if (hotspot.text && !openingThread) hud.narrate(session.fill(hotspot.text))
     const voice = voicePath(session.caseId, hotspot.id, 0)
-    if (voice) audio.playVoice(voice)
+    if (voice && !openingThread) audio.playVoice(voice)
     if (hotspot.kind === 'travel' && hotspot.to) {
       session.useHotspot(hotspot)
       const to = hotspot.to
@@ -692,7 +757,7 @@ async function boot(): Promise<void> {
   }
 
   function beginDialogue(id: CharacterId): void {
-    if (!session || !active || paused) return
+    if (!session || !active || paused || firstEvidenceQuiet) return
     const person = CHARACTER_LIST.find(c => c.id === id)
     if (!person) return
     const dlg = session.talk(id)
@@ -704,6 +769,7 @@ async function boot(): Promise<void> {
     session.recordCaseLog('dialogue', id, currentPlace, false)
     session.save()
     hud.hideNarration()
+    arrival.hide()
     const s = session
     dialogue.start(dlg, person, s.profile.avatar.name,
       () => {
@@ -727,7 +793,7 @@ async function boot(): Promise<void> {
   }
 
   async function askHint(): Promise<void> {
-    if (!session || !active || paused) return
+    if (!session || !active || paused || firstEvidenceQuiet) return
     const cost = session.nextHintCost()
     const result = await session.hint()
     if (isSuccessfulHintResult(result)) tutorial.action('hint')
@@ -776,7 +842,7 @@ async function boot(): Promise<void> {
     if (!unlocked.length) return
     current.progress.achievements = [...new Set([...current.progress.achievements, ...unlocked.map(a => a.id)])]
     current.save()
-    unlocked.forEach(a => hud.toast(`إنجاز جديد: ${a.title}`, 'deduction'))
+    if (!firstEvidenceQuiet) unlocked.forEach(a => hud.toast(`إنجاز جديد: ${a.title}`, 'deduction'))
   }
 
   // ---- Input and timing ----------------------------------------------------------------------------------------
@@ -786,7 +852,7 @@ async function boot(): Promise<void> {
       if (dialogue.key(event)) event.preventDefault()
       return
     }
-    if (memoryView?.open || locker.el.open || investigation.destinationOpen) return
+    if (memoryView?.open || locker.el.open || investigation.destinationOpen || investigation.firstEvidenceOpen) return
     const handled = travel.key(event) || recap.key(event) || lens.key(event) || help.key(event) || letters.key(event) || dialogue.key(event) || caseFile.key(event) || shell.key(event)
     if (handled) {
       event.preventDefault()
@@ -825,7 +891,7 @@ async function boot(): Promise<void> {
   let clockRefresh = 0
   const loop = new GameLoop({
     step: dt => {
-      if (!session || !active || paused) return
+      if (!session || !active || paused || firstEvidenceQuiet) return
       session.tick(dt)
       saveTimer += dt
       if (saveTimer >= 20) {

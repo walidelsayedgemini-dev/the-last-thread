@@ -30,6 +30,8 @@ pnpm smoke      # بعد البناء: لعب كامل في متصفح headless 
 SMOKE_SETTINGS_ONLY=1 pnpm smoke # تحقق سريع من الإعدادات وحفظها وتخطيطها على الهاتف
 ```
 
+لاختبار تجربة أول خيط والاستئناف والربط المباشر على الهاتف والكمبيوتر، شغّل `pnpm build` ثم `pnpm preview`، وفي نافذة تانية شغّل `BASE=http://127.0.0.1:4173/ node scripts/ux-flow.mjs`. تقدر تحدّد مسار Chromium باستخدام `CHROMIUM`، وتحفظ اللقطات بتحديد `SHOTS_DIR`.
+
 ## تطبيق Android (APK)
 
 تُغلّف اللعبة نفسها كتطبيق Android عبر Capacitor، وتُضمّن ملفات الواجهة محليًا داخل التطبيق. لبناء المشروع الأصلي لأول مرة شغّل `pnpm build` ثم `pnpm android:add`. بعد ذلك ينشئ `pnpm android:apk` حزمة APK موقّعة بمفتاح Debug في `android/app/build/outputs/apk/debug/app-debug.apk`. يمكن تثبيتها يدويًا على Android؛ النشر في Google Play يحتاج إعداد توقيع إصدار منفصل. GitHub Actions يبني APK ويرفعه كملف قابل للتنزيل، بينما يظل بناء الموقع وGitHub Pages منفصلين. **تطبيق APK لا يتحدّث تلقائيًا؛ عند صدور كل تحديث، يجب على المستخدم تنزيل أحدث APK وتثبيته يدويًا.**

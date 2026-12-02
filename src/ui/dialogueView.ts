@@ -43,6 +43,7 @@ export class DialogueView {
   private readonly textEl: HTMLElement
   private readonly hintEl: HTMLElement
   private readonly choicesEl: HTMLElement
+  private readonly spokenLine: HTMLElement
   private readonly moreEl: HTMLButtonElement
   private readonly leaveButton: HTMLButtonElement
   private readonly speakWrap: HTMLElement
@@ -73,7 +74,9 @@ export class DialogueView {
     this.playerArt = h('figure', { class: 'dlg-art player', 'aria-hidden': true })
     this.nameEl = h('b', { class: 'dlg-name' })
     this.roleEl = h('small', { class: 'dlg-role' })
-    this.textEl = h('p', { class: 'dlg-text' })
+    this.textEl = h('p', { class: 'dlg-text', 'aria-hidden': 'true' })
+    // Announce the complete line once, not every typewriter character.
+    this.spokenLine = h('p', { class: 'dlg-spoken-line', 'aria-live': 'polite', 'aria-atomic': 'true' })
     this.hintEl = h('small', { class: 'dlg-hint', hidden: true })
     this.choicesEl = h('div', { class: 'dlg-choices', role: 'group', 'aria-label': 'ردودك' })
     this.moreEl = h('button', { class: 'dlg-more', onclick: () => this.next() }, 'كمّل')
@@ -89,9 +92,10 @@ export class DialogueView {
       this.playerArt,
       this.leaveButton,
       h('div', { class: 'dlg-box' },
-        h('header', { class: 'dlg-speaker' }, this.nameEl, this.roleEl, this.historyButton, this.speakWrap),
+        h('header', { class: 'dlg-speaker' },
+          h('div', { class: 'dlg-identity' }, this.nameEl, this.roleEl), this.historyButton, this.speakWrap),
         this.historyPanel,
-        h('div', { class: 'dlg-text-wrap', 'aria-live': 'polite' }, this.textEl, this.hintEl),
+        h('div', { class: 'dlg-text-wrap' }, this.textEl, this.spokenLine, this.hintEl),
         this.choicesEl,
         this.moreEl),
     )
@@ -169,10 +173,12 @@ export class DialogueView {
     this.nameEl.textContent = label
     this.roleEl.textContent = line.who === 'player' ? 'المحقّق' : line.who === 'narrator' ? '' : (speaker ?? npc).role
     this.full = this.fill(line.text)
+    this.spokenLine.textContent = `${label}: ${this.full}`
     this.currentLineRemembered = false
     this.typing = 0
     this.textEl.textContent = ''
-    this.hintEl.textContent = 'اضغط على الكلام أو Space / Enter / E لتسريع السطر.'
+    this.hintEl.textContent = window.matchMedia('(pointer: coarse)').matches
+      ? 'المس الكلام عشان يظهر كله.' : 'اضغط على الكلام أو Enter لإظهار السطر كله.'
     this.hintEl.hidden = false
     setChildren(this.choicesEl)
     this.moreEl.hidden = true
@@ -241,10 +247,8 @@ export class DialogueView {
     } else {
       this.moreEl.hidden = false
       this.moreEl.textContent = lastLine && v?.finished ? 'إنهاء الحوار' : 'كمّل'
-      this.hintEl.textContent = lastLine && v?.finished
-        ? 'اضغط «إنهاء الحوار» أو Space / Enter / E للرجوع.'
-        : 'اضغط «كمّل» أو Space / Enter / E للمتابعة.'
-      this.hintEl.hidden = false
+      this.hintEl.textContent = 'تقدر تستخدم Enter كمان.'
+      this.hintEl.hidden = window.matchMedia('(pointer: coarse)').matches
     }
   }
 

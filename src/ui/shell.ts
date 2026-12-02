@@ -13,7 +13,7 @@ import type { GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Settings, SettingsStore } from '../engine/save'
 import { ACHIEVEMENTS, getAchievement } from '../game/achievements'
-import type { TitleResume } from '../game/menuResume'
+import { resolveStoryTitleResume, type TitleResume } from '../game/menuResume'
 import type { Session } from '../game/session'
 import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
 import '../styles/entry-refine.css'
@@ -143,10 +143,10 @@ export class Shell {
   }
 
   private title(): HTMLElement {
-    const has = this.s.profiles.list().length > 0
+    const profiles = this.s.profiles.list()
     const canCreate = this.s.profiles.canCreate
     const action = (label: string, hint: string, number: string, primary: boolean, onclick: () => void, id?: string) =>
-      h('button', { class: `title-action${primary ? ' is-primary' : ''}`, onclick, ...(id ? { 'data-entry-action': id } : {}) },
+      h('button', { class: `title-action${primary ? ' is-primary' : ''}`, type: 'button', onclick, ...(id ? { 'data-entry-action': id } : {}) },
         h('span', { class: 'title-action-number', 'aria-hidden': true }, number),
         h('span', { class: 'title-action-copy' }, h('b', null, label), h('small', null, hint)),
         h('span', { class: 'title-action-arrow', 'aria-hidden': true }, '←'))
@@ -173,23 +173,30 @@ export class Shell {
       image.src = image.dataset.src
       delete image.dataset.src
     }, 7000 + i * 7000))
-    const resume = this.act.titleResume?.()
+    const bookmark = this.act.titleResume?.()
+    const resume = bookmark?.source === 'story'
+      ? profiles.some(profile => profile.id === bookmark.profileId)
+        ? resolveStoryTitleResume(bookmark, this.s.profiles.get(bookmark.profileId)) : undefined
+      : this.act.atlas ? bookmark : undefined
+    const hasStoryResume = resume?.source === 'story'
     const continueTitle = resume && h('button', {
-      class: `title-resume-card is-primary ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
+      class: `title-resume-card ${hasStoryResume ? 'is-primary is-story' : 'is-atlas'}`,
       type: 'button', 'data-entry-action': 'resume',
+      'data-resume-source': resume.source,
+      ...(resume.source === 'story' ? { 'data-resume-place': resume.locationId } : {}),
       ...(resume.source === 'atlas' ? { 'aria-describedby': 'resume-observed resume-pending' } : {}),
       onclick: () => { if (this.act.continueTitle) this.act.continueTitle(resume); else this.go('profiles', 'title') },
       'aria-label': resume.source === 'atlas'
-        ? `تابع دفتر الأثر${resume.placeLabel ? ` من ${resume.placeLabel}` : ''}`
-        : `كمّل التحقيق${resume.locationLabel ? ` من ${resume.locationLabel}` : ''}`,
+        ? `تابع القضايا الجانبية — دفتر الأثر${resume.placeLabel ? ` من ${resume.placeLabel}` : ''}`
+        : `كمّل التحقيق — ${resume.locationLabel}`,
     },
       h('span', { class: 'title-resume-mark', 'aria-hidden': true }, resume.source === 'atlas' ? '◈' : '01'),
       h('span', { class: 'title-resume-copy' },
-        h('small', { class: 'title-resume-eyebrow' }, resume.source === 'atlas' ? 'آخر دفتر مفتوح' : `آخر ملف · ${resume.playerName}`),
-        h('b', null, resume.source === 'atlas' ? 'تابع دفتر الأثر' : 'كمّل التحقيق'),
+        h('small', { class: 'title-resume-eyebrow' }, resume.source === 'atlas' ? 'قضايا جانبية · آخر دفتر مفتوح' : `تحقيقك المحفوظ · ${resume.playerName}`),
+        h('b', null, resume.source === 'atlas' ? 'تابع دفتر الأثر' : `كمّل التحقيق — ${resume.locationLabel}`),
         h('span', { class: 'title-resume-location' }, resume.source === 'atlas'
           ? `${resume.chapterLabel ?? 'الفصل الأول'}${resume.placeLabel ? ` · ${resume.placeLabel}` : ''}`
-          : `من ${resume.locationLabel}`),
+          : 'ارجع لنفس الملف من غير ما تبدأ من جديد'),
         resume.source === 'story' && resume.lastDiscovery && h('span', { class: 'title-resume-detail' }, `آخر خيط: ${resume.lastDiscovery}`),
         resume.source === 'story' && resume.goal && h('span', { class: 'title-resume-detail' }, `الخطوة الجاية: ${resume.goal}`),
         resume.source === 'atlas' && h('span', { class: 'title-resume-detail', id: 'resume-observed' },
@@ -200,18 +207,20 @@ export class Shell {
     const secondary = h('div', { class: 'title-secondary' },
       h('h3', null, 'ملفات وأرشيف'),
       h('div', { class: 'title-secondary-grid' },
-        has && action('ملفات الحفظ', 'اختار ملفاً أو استورد نسخة احتياطية', '٠٣', false, () => this.go('profiles', 'title'), 'profiles'),
+        action('ملفات الحفظ', 'اختار ملفاً أو استورد نسخة احتياطية', '▤', false, () => this.go('profiles', 'title'), 'profiles'),
+        action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign(), 'memory'),
+        resume?.source === 'atlas' && continueTitle,
         this.act.atlas && h('button', {
           class: 'title-season-card', type: 'button', 'data-entry-action': 'atlas',
-          onclick: () => this.act.atlas?.(), 'aria-label': 'افتح موسم الساقية في دفتر الأثر',
+          onclick: () => this.act.atlas?.(), 'aria-label': 'قضايا جانبية — دفتر الأثر: افتح موسم الساقية',
         }, h('span', { class: 'title-season-shade', 'aria-hidden': true }), h('span', { class: 'title-season-copy' },
-          h('small', null, 'موسم الساقية · الفصل الأول'), h('b', null, 'دفتر الأثر'), h('span', null, 'عشر قضايا ميدانية · افتحها من أي مكان')),
+          h('small', null, 'موسم الساقية · الفصل الأول'), h('b', null, 'قضايا جانبية — دفتر الأثر'), h('span', null, 'اختياري · عشر قضايا ميدانية من أي مكان')),
           h('span', { class: 'title-season-thumb', style: { backgroundImage: `url("${ATLAS_SEASON_THUMB}")` }, 'aria-hidden': true }),
-          h('span', { class: 'title-season-mark', 'aria-hidden': true }, '◈')),
-        action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign(), 'memory'),
-        action('الإنجازات', 'شوف الخيوط اللي فتحتها', '◇', false, () => this.go('achievements', 'title'), 'achievements'),
-        action('الإعدادات', 'الصوت وحجم الخط والتباين', '◇', false, () => this.go('settings', 'title'), 'settings')))
-    return h('section', { class: 'page title' },
+          h('span', { class: 'title-season-mark', 'aria-hidden': true }, '◈'))))
+    const utilities = h('div', { class: 'title-utilities', role: 'group', 'aria-label': 'تفضيلات وإنجازات' },
+      h('button', { class: 'title-utility', type: 'button', 'data-entry-action': 'settings', onclick: () => this.go('settings', 'title') }, 'الإعدادات وإتاحة الاستخدام'),
+      h('button', { class: 'title-utility', type: 'button', 'data-entry-action': 'achievements', onclick: () => this.go('achievements', 'title') }, 'الإنجازات'))
+    return h('section', { class: 'page title', dir: 'rtl', 'data-title-state': hasStoryResume ? 'returning' : 'new' },
       h('div', { class: `title-backdrop ${useSlideshow ? 'is-slideshow' : 'is-static'}`, 'aria-hidden': true }, slides, h('i', { class: 'title-thread' })),
       h('div', { class: 'title-atmosphere', 'aria-hidden': true },
         h('div', { class: 'title-glow' }),
@@ -224,16 +233,16 @@ export class Shell {
           h('p', { class: 'tagline' }, CASE_01.tagline),
           h('div', { class: 'title-location' },
             h('span', { class: 'title-location-mark', 'aria-hidden': true }, '⌖'),
-            h('span', null, 'أبيس / عزبة ١٥'),
+            h('span', null, 'بداية الحكاية · أبيس / عزبة ١٥'),
             h('span', { class: 'title-location-rule' }))),
         h('nav', { class: 'title-menu', 'aria-label': 'القائمة الرئيسية' },
-          h('p', { class: 'title-menu-heading' }, 'ابدأ التحقيق'),
+          h('p', { class: 'title-menu-heading' }, hasStoryResume ? 'الخيط لسه مستنّيك' : 'حكاية اختفاء… وأول خيط'),
           h('div', { class: 'title-menu-primary' },
-            continueTitle,
-            action('ابدأ القصة مع ياسين', canCreate ? 'بداية جديدة في وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', '٠١', true, () => this.startYassinStory(), 'quick-yassin'),
+            hasStoryResume && continueTitle,
+            action('ابدأ القصة مع ياسين', canCreate ? hasStoryResume ? 'ملف جديد · تحقيقك الحالي يفضل محفوظ' : 'اختفاء خالك محمود هو أول الخيط · وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', '٠١', !hasStoryResume, () => this.startYassinStory(), 'quick-yassin'),
             action('العب بشخصية من اختيارك', 'خصّص شخصيتك واختار طريقة اللعب', '٠٢', false, () => this.startCreate(), 'custom-create'),
           ),
-          secondary)),
+          secondary, utilities)),
       h('footer', null,
         h('span', null, 'لعبة تحقيق بأجواء نوار'),
         h('span', { class: 'title-footer-divider', 'aria-hidden': true }, '•'),

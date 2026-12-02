@@ -73,3 +73,138 @@
     display: none;
   }
 }
+
+/* Entry hierarchy: one story decision; archives and preferences remain deliberately quiet. */
+.shell[data-screen='title'] .page.title {
+  overflow-y: auto;
+  overflow-x: hidden;
+  justify-content: flex-start;
+  scrollbar-gutter: stable;
+  padding-block: clamp(24px, 4vh, 48px);
+}
+.page.title .title-content { flex: 1 0 auto; align-items: center; min-width: 0; }
+.page.title .title-menu { max-width: 440px; min-width: 0; padding: clamp(16px, 2vw, 24px); }
+.page.title .title-menu-heading { margin-bottom: 14px; color: #d6cabb; letter-spacing: 0; }
+.page.title .title-menu-heading::after { content: none; }
+.page.title .title-menu-primary { gap: 8px; }
+.page.title .title-action,
+.page.title .title-resume-card { border-radius: 3px; }
+.page.title .title-action-copy,
+.page.title .title-resume-copy { min-width: 0; overflow-wrap: anywhere; }
+.page.title .title-action:not(.is-primary) {
+  min-height: 54px;
+  background: #161311b8;
+  border-color: #e3d1b826;
+  border-inline-start: 1px solid #e3d1b826;
+  box-shadow: none;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  gap: 8px;
+}
+.page.title .title-action:not(.is-primary) .title-action-number { display: none; }
+.page.title .title-action:not(.is-primary) .title-action-copy b { font-size: .95rem; color: #e0d6c8; }
+.page.title .title-action:not(.is-primary) .title-action-copy small { font-size: .75rem; color: #bcb2a6; }
+.page.title .title-action:not(.is-primary):hover { background: #29201b; border-color: #be9b6f; }
+.page.title .title-menu-primary > .is-primary {
+  min-height: 96px;
+  margin-bottom: 4px;
+  border: 1px solid #d75859;
+  border-inline-start: 3px solid #edbe80;
+  background: linear-gradient(115deg, #63191e, #9d2630 70%, #6c1b22);
+  box-shadow: inset 0 1px #ffffff20, 0 8px 24px #47081070;
+  padding: 16px 14px;
+}
+.page.title .title-menu-primary > .is-primary:hover { background: linear-gradient(115deg, #782127, #b82d39 70%, #7b2028); }
+.page.title .title-menu-primary > .is-primary :is(.title-action-copy b, .title-resume-copy b) {
+  color: #fff6e9;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(1.12rem, 1.6vw, 1.3rem);
+  line-height: 1.7;
+}
+.page.title .title-menu-primary > .is-primary :is(small, .title-resume-location, .title-resume-detail) { color: #f6ddce; }
+.page.title .title-menu-primary > .is-primary :is(.title-resume-mark, .title-resume-arrow) { color: #ffdc9c; border-color: #ffdc9c66; }
+.page.title .title-resume-detail { white-space: normal; overflow-wrap: anywhere; line-height: 1.65; }
+.page.title .title-resume-eyebrow { letter-spacing: 0; font-size: .75rem; }
+.page.title .title-resume-location { font-size: .8rem; line-height: 1.65; }
+.page.title .title-secondary { margin-top: 18px; gap: 10px; }
+.page.title .title-secondary h3 { color: #b9ad9a; font-size: .78rem; letter-spacing: 0; }
+.page.title .title-secondary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.page.title .title-secondary-grid .title-action { padding: 10px; grid-template-columns: minmax(0, 1fr); }
+.page.title .title-season-card {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) 58px;
+  align-items: center;
+  min-height: 78px;
+  border: 1px solid #9e8c673f;
+  border-inline-start: 1px solid #9e8c673f;
+  border-radius: 3px;
+  background: #121514;
+}
+.page.title .title-season-mark { display: none; }
+.page.title .title-season-thumb { width: 58px; height: 48px; opacity: .72; border-color: #b5a37d55; box-shadow: none; }
+.page.title .title-season-copy b { font-size: .96rem; color: #ded4bf; line-height: 1.6; }
+.page.title .title-season-copy small { font-size: .7rem; color: #bcb09a; }
+.page.title .title-season-copy span { white-space: normal; overflow-wrap: anywhere; font-size: .73rem; line-height: 1.6; color: #bdb4a5; }
+.page.title .title-secondary-grid .title-resume-card.is-atlas {
+  grid-column: 1 / -1;
+  border: 1px solid #68898455;
+  background: #15201fe6;
+  min-height: 100px;
+  box-shadow: none;
+}
+.page.title .title-utilities { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 12px; margin-top: 12px; border-top: 1px solid #e3d1b81c; }
+.page.title .title-utility {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: #c2b8ab;
+  font: inherit;
+  font-size: .8rem;
+  line-height: 1.6;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: #c2b8ab55;
+  text-underline-offset: 5px;
+}
+.page.title .title-utility:hover { color: #fff1d8; text-decoration-color: currentColor; }
+.page.title :is(button, summary):focus-visible { outline: 3px solid #ffdb90; outline-offset: 3px; }
+.page.title footer { flex-shrink: 0; margin-top: 0; color: #b7aa98; }
+
+@media (max-width: 760px) {
+  .shell[data-screen='title'] .page.title {
+    height: 100svh;
+    max-height: 100svh;
+    min-height: 0;
+    padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    gap: 20px;
+  }
+  .page.title .title-content { flex: 0 0 auto; gap: 20px; }
+  .page.title .title-menu { max-width: 460px; padding: 16px; }
+  .page.title .logo h1 { font-size: clamp(3rem, 13vw, 4.5rem); }
+  .page.title .tagline { font-size: 1rem; line-height: 1.7; margin-block: 10px; }
+  .page.title .title-location { font-size: .72rem; letter-spacing: 0; flex-wrap: wrap; }
+  .page.title .title-menu-primary > .is-primary { min-height: 92px; grid-template-columns: 26px minmax(0, 1fr) 16px; gap: 8px; padding: 14px 10px; }
+  .page.title .title-resume-mark { width: 25px; height: 28px; }
+  .page.title .title-secondary-grid { gap: 8px; }
+  .page.title .title-utilities { gap: 4px 10px; }
+}
+@media (max-width: 360px) {
+  .page.title .title-secondary-grid { grid-template-columns: 1fr; }
+  .page.title .title-menu-primary > .is-primary { grid-template-columns: minmax(0, 1fr) 16px; }
+  .page.title .title-menu-primary > .is-primary :is(.title-action-number, .title-resume-mark) { display: none; }
+}
+body.high-contrast .page.title .title-menu { background: #080808; border-color: #fff; }
+body.high-contrast .page.title :is(.title-action, .title-season-card, .title-resume-card) { border-color: #fff; }
+body.high-contrast .page.title :is(small, .title-resume-detail, .title-resume-location, .title-season-copy span, .title-utility, .title-secondary h3) { color: #fff; }
+body.high-contrast .page.title .title-menu-primary > .is-primary { border-inline-start-color: #ffdb90; }
+body.reduced-motion .page.title :is(button, .title-action-arrow, .title-resume-arrow),
+body.simple .page.title :is(button, .title-action-arrow, .title-resume-arrow) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .page.title :is(button, .title-action-arrow, .title-resume-arrow) { transition: none; }
+}
+@media (forced-colors: active) {
+  .page.title :is(.title-action, .title-resume-card, .title-season-card) { border: 1px solid ButtonText; }
+  .page.title .title-menu-primary > .is-primary { border-inline-start-width: 4px; }
+  .page.title :is(button, summary):focus-visible { outline-color: Highlight; }
+}

@@ -8,6 +8,7 @@ import { h, setChildren, svg } from './dom'
 import { applyAreaTheme } from './worldFx'
 import { applyWorldTime } from './extras'
 import type { RealMap as RealMapInstance } from './realMap'
+import '../styles/first-evidence.css'
 
 export type InvestigationTab = 'scene' | 'map'
 export type InvestigationDeps = {
@@ -25,6 +26,9 @@ export type InvestigationDeps = {
   onMute?: () => void
   onTextSize?: () => void
   isMuted?: () => boolean
+  onFirstEvidenceOpen?: () => void
+  onFirstEvidenceClose?: () => void
+  onFirstEvidenceVoice?: () => void
 }
 
 const KIND_LABEL: Record<Hotspot['kind'], string> = {
@@ -59,6 +63,8 @@ export class InvestigationView {
   private realMap?: RealMapInstance
   private realMapLoading?: Promise<void>
   private destination?: HTMLDialogElement
+  private firstEvidence?: HTMLDialogElement
+  private finishFirstEvidence?: (restoreFocus?: boolean) => void
 
   constructor(private readonly d: InvestigationDeps) {
     this.el = h('main', { class: 'investigation', hidden: true, 'aria-label': 'واجهة التحقيق' })
@@ -116,8 +122,9 @@ export class InvestigationView {
   hide(): void {
     cancelAnimationFrame(this.pendingRefresh)
     this.pendingRefresh = 0
-    this.destination?.close()
     this.el.hidden = true
+    this.finishFirstEvidence?.(false)
+    this.destination?.close()
     document.body.classList.remove('investigation-active')
   }
 
@@ -136,6 +143,7 @@ export class InvestigationView {
   /** Close the map or the mobile sheet; true if something was closed (Android back button). */
   back(): boolean {
     if (this.el.hidden) return false
+    if (this.firstEvidenceOpen) { this.dismissFirstEvidence(); return true }
     if (this.destination?.open) { this.destination.close(); return true }
     if (this.tab === 'map') {
       this.setTab('scene')
@@ -149,6 +157,78 @@ export class InvestigationView {
   }
 
   get destinationOpen(): boolean { return this.destination?.open ?? false }
+
+  get firstEvidenceOpen(): boolean { return this.firstEvidence?.open ?? false }
+
+  dismissFirstEvidence(): void { this.finishFirstEvidence?.() }
+
+  /** Called only for a newly emitted case01 evidence event; possession never opens this on render. */
+  revealFirstEvidence(): void {
+    const s = this.session
+    if (!s || s.caseId !== 'case01' || !s.state.evidence.has('e_thread_door') || this.el.hidden || this.firstEvidenceOpen) return
+    const evidence = s.engine.evidenceInfo('e_thread_door')
+    const art = evidenceUrl(evidence.id)
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const voice = s.engine.activeHotspots().find(hotspot => hotspot.id === 'hs_mahmoud_voicemail')
+    const voiceStatus = h('p', { class: 'first-evidence-voice-status', hidden: true, role: 'status' })
+    const go = h('button', { class: 'first-evidence-primary', type: 'button', 'data-first-evidence-action': 'destination',
+      onclick: () => {
+        this.finishFirstEvidence?.(false)
+        this.selectPlace('zeinab_home')
+        requestAnimationFrame(() => this.el.querySelector<HTMLElement>('.inv-stage')?.focus({ preventScroll: true }))
+      } }, 'روح لستّك مهدية', h('span', { 'aria-hidden': true }, ' ←'))
+    const dialog = h('dialog', { class: 'first-evidence', dir: 'rtl', 'data-first-evidence': 'e_thread_door',
+      'aria-labelledby': 'first-evidence-question', 'aria-describedby': 'first-evidence-title' },
+      h('div', { class: 'first-evidence-layout' },
+        h('figure', { class: 'first-evidence-art' }, art && h('img', { src: art,
+          alt: 'لقطة قريبة للخيط الأحمر وعقدته على مقبض باب محمود', draggable: 'false', decoding: 'async' })),
+        h('section', { class: 'first-evidence-copy' },
+          h('small', { class: 'first-evidence-eyebrow' }, 'الخيط الأول'),
+          h('p', { id: 'first-evidence-title', class: 'first-evidence-title' }, evidence.title),
+          h('h2', { id: 'first-evidence-question', tabindex: '-1' }, 'مين في أبيس يعرف العقدة دي؟'),
+          h('p', { class: 'first-evidence-lead' }, 'ستّك مهدية عارفة خالك كويس. يمكن تكون شافت العقدة دي قبل كده.'),
+          h('div', { class: 'first-evidence-actions' }, go,
+            voice && h('button', { class: 'first-evidence-secondary', type: 'button', 'data-first-evidence-action': 'voice',
+              onclick: () => {
+                this.d.onFirstEvidenceVoice?.()
+                voiceStatus.hidden = false
+                voiceStatus.textContent = voice.text ?? 'رسالة محمود'
+              } }, h('span', { 'aria-hidden': true }, '▶ '), 'اسمع رسالة محمود')),
+          voiceStatus,
+          h('details', { class: 'first-evidence-inspect' },
+            h('summary', null, 'بصّ على الدليل'), h('p', null, evidence.detail)),
+          h('button', { class: 'first-evidence-exit', type: 'button', 'data-first-evidence-action': 'dismiss',
+            onclick: () => this.dismissFirstEvidence() }, 'مش دلوقتي — ارجع للمشهد'))))
+    let finished = false
+    this.finishFirstEvidence = (restoreFocus = true) => {
+      if (finished) return
+      finished = true
+      dialog.close()
+      dialog.remove()
+      this.firstEvidence = undefined
+      this.finishFirstEvidence = undefined
+      document.body.classList.remove('first-evidence-active')
+      this.d.onFirstEvidenceClose?.()
+      if (restoreFocus) requestAnimationFrame(() => {
+        if (this.el.hidden || this.firstEvidenceOpen) return
+        const target = previous?.isConnected ? previous : this.el.querySelector<HTMLElement>('.inv-guide-go, .inv-stage')
+        target?.focus({ preventScroll: true })
+      })
+    }
+    dialog.addEventListener('cancel', event => { event.preventDefault(); this.dismissFirstEvidence() })
+    dialog.addEventListener('close', () => { if (this.firstEvidence === dialog) this.finishFirstEvidence?.() })
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return
+      const r = dialog.getBoundingClientRect()
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) this.dismissFirstEvidence()
+    })
+    this.firstEvidence = dialog
+    this.el.after(dialog)
+    document.body.classList.add('first-evidence-active')
+    this.d.onFirstEvidenceOpen?.()
+    dialog.showModal()
+    dialog.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+  }
 
   setTab(tab: InvestigationTab): void {
     if (this.el.hidden) return
@@ -356,8 +436,6 @@ export class InvestigationView {
       this.guideObjectiveId = objective.id
       this.guideCollapsed = false
     }
-    const thread = opening && s.state.evidence.has('e_thread_door') ? s.engine.evidenceInfo('e_thread_door') : undefined
-    const threadArt = thread && evidenceUrl(thread.id)
     const target = objective.place ? PLACES[objective.place] : undefined
     let action: HTMLElement | false = false
     let where = objective.detail
@@ -390,11 +468,7 @@ export class InvestigationView {
         h('small', null, 'الخطوة الجاية'),
         h('b', null, objective.title),
         h('span', { class: 'inv-guide-location' }, location),
-        !this.guideCollapsed && h('span', { class: 'inv-guide-detail' }, where),
-        !this.guideCollapsed && thread && h('div', { class: 'inv-opening-evidence', role: 'status' },
-          threadArt && h('img', { src: threadArt, alt: '', decoding: 'async' }),
-          h('div', null, h('small', null, 'الدليل اتسجل'), h('b', null, thread.title),
-            thread.question && h('span', null, thread.question.text)))),
+        !this.guideCollapsed && h('span', { class: 'inv-guide-detail' }, where)),
       h('div', { class: 'inv-guide-actions' },
         !this.guideCollapsed && voicemail && h('button', { class: 'inv-guide-go inv-voicemail', onclick: () => this.d.onHotspot(voicemail) },
           h('span', { 'aria-hidden': true }, '▶'), voicemail.label),

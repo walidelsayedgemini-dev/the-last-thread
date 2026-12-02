@@ -16,7 +16,8 @@ const titleStyles = readFileSync(new URL('../src/styles/title-shell.css', import
   })
 
   it('keeps resume first and avoids the full atlas chapter plate on the title route', () => {
-    expect(shellSource).toContain('title-resume-card is-primary')
+    expect(shellSource).toContain("hasStoryResume ? 'is-primary is-story' : 'is-atlas'")
+    expect(shellSource).toContain('hasStoryResume && continueTitle')
     expect(shellSource).toContain('ATLAS_SEASON_THUMB')
     expect(shellSource).toContain('../atlas/thumbs/ch01.webp')
     expect(shellSource).not.toContain("new URL('../atlas/art/ch01.webp'")
