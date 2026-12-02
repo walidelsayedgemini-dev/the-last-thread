@@ -16,6 +16,10 @@ export interface LensController {
   panBy(dx: number, dy: number): void
   /** Read a snapshot of the current zoom and pan state. */
   getState(): LensState
+  /** Apply an exact zoom/pan snapshot, clamped to this viewport's bounds. */
+  setState(state: LensState): void
+  /** Listen for zoom/pan changes; returns an unsubscribe function. */
+  subscribe(listener: (state: LensState) => void): () => void
   /** Remove listeners, observers, classes, and inline styles installed by the lens. */
   destroy(): void
 }

@@ -39,6 +39,7 @@ export function attachLens(viewport, surface) {
   let suppressNextClick = false
   let suppressTimer = 0
   let resizeObserver = null
+  const listeners = new Set()
 
   /** @type {Map<number, PointerSnapshot>} */
   const pointers = new Map()
@@ -51,6 +52,8 @@ export function attachLens(viewport, surface) {
     if (destroyed) return
     surface.style.transform = `translate3d(${round(x)}px, ${round(y)}px, 0) scale(${round(scale, 5)})`
     surface.dataset.lensScale = String(round(scale, 5))
+    const state = { scale, x, y }
+    for (const listener of listeners) listener(state)
   }
 
   const viewportMetrics = () => {
@@ -329,6 +332,14 @@ export function attachLens(viewport, surface) {
     getState() {
       return { scale, x, y }
     },
+    setState(state) {
+      if (!destroyed) commit(state.scale, state.x, state.y)
+    },
+    subscribe(listener) {
+      if (destroyed || typeof listener !== 'function') return () => {}
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
     destroy() {
       if (destroyed) return
       destroyed = true
@@ -350,6 +361,7 @@ export function attachLens(viewport, surface) {
         }
       }
       pointers.clear()
+      listeners.clear()
       surface.style.transform = previousTransform
       surface.style.transformOrigin = previousTransformOrigin
       delete surface.dataset.lensScale
