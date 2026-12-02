@@ -21,6 +21,10 @@ export const VOICE_LINES: Readonly<Record<VoiceLineKey, string>> = {
   'case02:ending:0': 'audio/voice/c02_end_0.mp3',
   'case02:ending:1': 'audio/voice/c02_end_1.mp3',
   'case02:ending:2': 'audio/voice/c02_end_2.mp3',
+  'case03:h3_confront:1': 'audio/voice/c03_hoda_confront.mp3',
+  'case03:h3_final:1': 'audio/voice/c03_hoda_confession.mp3',
+  'case03:h3_done:0': 'audio/voice/c03_hoda_after.mp3',
+  'case03:ending:0': 'audio/voice/c03_ending.mp3',
 }
 
 export function voiceKey(caseId: string, nodeId: string, lineIndex: number): VoiceLineKey {

@@ -22,13 +22,14 @@ export class MemoryStorage implements StorageAdapter {
 }
 
 /**
- * `localStorage` with graceful degradation. After the first failed write (quota full, private mode)
+ * `localStorage` with graceful degradation. After the first failed operation (quota full, private mode)
  * the adapter switches to memory for good, so reads never return stale data behind a newer save.
  */
 export class LocalStorageAdapter implements StorageAdapter {
   private readonly fallback = new MemoryStorage()
   private degraded = false
-  /** True once the browser storage refused a write; the UI may warn that progress is session-only. */
+  constructor(private readonly onDegraded?: () => void) {}
+  /** True once browser storage refuses an operation; the UI may warn that progress is session-only. */
   get isDegraded(): boolean {
     return this.degraded
   }
@@ -37,6 +38,7 @@ export class LocalStorageAdapter implements StorageAdapter {
     try {
       return localStorage.getItem(key)
     } catch {
+      this.degrade()
       return this.fallback.get(key)
     }
   }
@@ -57,11 +59,13 @@ export class LocalStorageAdapter implements StorageAdapter {
     try {
       localStorage.removeItem(key)
     } catch {
-      // ignore: nothing to remove
+      this.degrade()
+      this.fallback.remove(key)
     }
   }
   /** Copy what is readable into memory, then stop touching localStorage. */
   private degrade(): void {
+    if (this.degraded) return
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
@@ -71,5 +75,6 @@ export class LocalStorageAdapter implements StorageAdapter {
       // unreadable as well: start empty
     }
     this.degraded = true
+    try { this.onDegraded?.() } catch { /* an observer must not interrupt the memory fallback */ }
   }
 }

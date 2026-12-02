@@ -26,6 +26,8 @@ const DEFAULT_DURATION_H: Record<EventKind, number> = { match_ittihad: 2, match_
 export type EventsDocument = {
   schemaVersion: number
   version: number
+  /** ISO calendar date when the bundled/remote schedule was last checked. */
+  publishedAt?: string
   events: RealEvent[]
   /** Ids to delete (tombstones), applied after upserts of the same document. */
   removed?: string[]
@@ -67,9 +69,20 @@ export function sanitizeEvent(raw: unknown, source: string): RealEvent | undefin
     const r = e.recurring
     if (!Number.isInteger(r.weekday) || r.weekday < 0 || r.weekday > 6 || Number.isNaN(parseHm(r.from)) || Number.isNaN(parseHm(r.to))) return undefined
   }
+  const sources: NonNullable<RealEvent['sources']> = []
+  if (Array.isArray(e.sources)) {
+    for (const item of e.sources) {
+      if (!item || typeof item !== 'object') continue
+      const link = item as Partial<NonNullable<RealEvent['sources']>[number]>
+      if (typeof link.label !== 'string' || typeof link.url !== 'string' || !/^https:\/\/[^\s"'<>]+$/i.test(link.url)) continue
+      sources.push({ label: link.label.slice(0, 60), url: link.url.slice(0, 512) })
+      if (sources.length === 4) break
+    }
+  }
   return {
     id: e.id.slice(0, 80), kind: e.kind, title: e.title.slice(0, 160), at: e.at, endsAt: e.endsAt,
     venue: e.venue?.slice(0, 120), note: e.note?.slice(0, 240), recurring: e.recurring,
+    sources: sources.length ? sources : undefined,
     provisional: e.provisional === true, source: e.source ?? source, updatedAt: Number.isFinite(e.updatedAt) ? e.updatedAt : 0,
   }
 }
@@ -77,6 +90,7 @@ export function sanitizeEvent(raw: unknown, source: string): RealEvent | undefin
 export class EventsDb {
   private events = new Map<string, RealEvent>()
   private version = 0
+  private publishedAt?: string
   /** Ids deleted by a remote document; persisted so a bundled seed cannot resurrect them. */
   private readonly removed = new Set<string>()
 
@@ -96,14 +110,17 @@ export class EventsDb {
   /** Pull every remote provider; failures are isolated. Returns how many records changed. */
   async refresh(): Promise<number> {
     let changed = 0
+    let metadataChanged = false
     for (const provider of this.providers) {
       try {
+        const beforePublishedAt = this.publishedAt
         changed += this.merge(await provider.load(), `remote:${provider.name}`)
+        metadataChanged ||= this.publishedAt !== beforePublishedAt
       } catch {
         // Offline or server down: keep serving what we have.
       }
     }
-    if (changed > 0) this.persist()
+    if (changed > 0 || metadataChanged) this.persist()
     return changed
   }
 
@@ -111,9 +128,12 @@ export class EventsDb {
   merge(doc: EventsDocument, source: string): number {
     if (!doc || typeof doc !== 'object' || doc.schemaVersion > EVENTS_SCHEMA_VERSION || !Array.isArray(doc.events)) return 0
     let changed = 0
+    const publishedAt = typeof doc.publishedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(doc.publishedAt)
+      && !Number.isNaN(parseCairoLocal(`${doc.publishedAt}T12:00`)) ? doc.publishedAt : undefined
+    if (publishedAt && (!this.publishedAt || publishedAt > this.publishedAt)) this.publishedAt = publishedAt
     for (const raw of doc.events) {
       const ev = sanitizeEvent(raw, source)
-      if (!ev) continue
+      if (!ev || this.removed.has(ev.id)) continue
       const prev = this.events.get(ev.id)
       if (!prev || (ev.updatedAt ?? 0) > (prev.updatedAt ?? 0)) {
         this.events.set(ev.id, ev)
@@ -122,8 +142,9 @@ export class EventsDb {
     }
     for (const id of doc.removed ?? []) {
       if (typeof id !== 'string') continue
+      const alreadyRemoved = this.removed.has(id)
       this.removed.add(id)
-      if (this.events.delete(id)) changed++
+      if (this.events.delete(id) || !alreadyRemoved) changed++
     }
     this.version = Math.max(this.version, doc.version ?? 0)
     return changed
@@ -139,7 +160,7 @@ export class EventsDb {
   }
 
   private persist(): void {
-    const doc: EventsDocument = { schemaVersion: EVENTS_SCHEMA_VERSION, version: this.version, events: [...this.events.values()], removed: [...this.removed] }
+    const doc: EventsDocument = { schemaVersion: EVENTS_SCHEMA_VERSION, version: this.version, publishedAt: this.publishedAt, events: [...this.events.values()], removed: [...this.removed] }
     try {
       this.storage.set(CACHE_KEY, JSON.stringify(doc))
     } catch {
@@ -152,6 +173,9 @@ export class EventsDb {
   }
   get docVersion(): number {
     return this.version
+  }
+  get dataPublishedAt(): string | undefined {
+    return this.publishedAt
   }
   all(): RealEvent[] {
     return [...this.events.values()]

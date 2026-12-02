@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { CASE_01, CASE01_SOLUTION } from '../src/data/case01'
 import { CASE_02 } from '../src/data/case02'
 import { CASE_03 } from '../src/data/case03'
+import { storyForCase } from '../src/data/caseStories'
 import { CHARACTERS } from '../src/data/characters'
 import { DIALOGUES, DIALOGUES_BY_CASE } from '../src/data/dialogues'
 import { CHAPTERS, EPILOGUE, JOURNAL, SIDE_QUESTS, SUSPECT_NOTES, TIMELINE } from '../src/data/story'
+import { CASE02_STORY } from '../src/data/story.case02'
+import { CASE03_STORY } from '../src/data/story.case03'
 import { LIFE_CHOICES, MAHMOUD_LIFE, dominantPath, lifeEpilogue, pathScores } from '../src/data/life'
 import type { Condition, Effect } from '../src/data/types'
 
 /** Every flag that some part of the game can set. */
 function settableFlags(): Set<string> {
-  const flags = new Set<string>(['case_solved', 'case02_solved', 'case03_solved'])
+  const flags = new Set<string>(['case_solved', 'case01_solved', 'case02_solved', 'case03_solved'])
   for (const person of Object.values(CHARACTERS)) flags.add('met_' + person.id)
   const take = (effects?: Effect[]) => effects?.forEach(fx => { if (fx.type === 'flag') flags.add(fx.id) })
   const allDialogues = [
@@ -59,6 +62,61 @@ describe('narrative layer', () => {
     expect(new Set(JOURNAL.map(j => j.id)).size).toBe(JOURNAL.length)
     JOURNAL.forEach(j => expect(chapters.has(j.chapter), j.id).toBe(true))
     CHAPTERS.forEach(c => expect(JOURNAL.some(j => j.chapter === c.id), `${c.id} has no journal page`).toBe(true))
+  })
+
+  it('gives case02 its own valid story track and makes the missing partner discoverable', () => {
+    expect(CASE_02.title).toBe('الراجل التالت')
+    expect(storyForCase('case02')).toBe(CASE02_STORY)
+    const story = CASE02_STORY
+    const chapterIds = new Set(story.chapters.map(chapter => chapter.id))
+    expect(chapterIds.size).toBe(story.chapters.length)
+    expect(new Set(story.journal.map(page => page.id)).size).toBe(story.journal.length)
+    story.journal.forEach(page => expect(chapterIds.has(page.chapter), page.id).toBe(true))
+    story.chapters.forEach(chapter => expect(story.journal.some(page => page.chapter === chapter.id), chapter.id).toBe(true))
+
+    const flags = settableFlags()
+    const evidence = new Set(CASE_02.evidence.map(item => item.id))
+    const deductions = new Set(CASE_02.deductions.map(item => item.id))
+    const allConditions = [
+      ...story.chapters.map(item => item.when), ...story.journal.map(item => item.when),
+      ...story.timeline.map(item => item.when), ...story.suspectNotes.map(item => item.when),
+    ]
+    for (const cond of allConditions) {
+      cond.flags?.forEach(flag => expect(flags.has(flag), flag).toBe(true))
+      cond.evidence?.forEach(id => expect(evidence.has(id), id).toBe(true))
+      cond.deductions?.forEach(id => expect(deductions.has(id), id).toBe(true))
+    }
+    story.suspectNotes.forEach(note => expect(CASE_02.suspects.some(suspect => suspect.id === note.suspect), note.suspect).toBe(true))
+    const thirdMan = CASE_02.deductions.find(item => item.id === 'd02_betrayal')!
+    expect(thirdMan.pairs).toContainEqual(['e02_black_envelope', 'e02_corniche_photo'])
+    expect(thirdMan.conclusion).toContain('الشريك اللي اتشال من صورة ١٩٩٨')
+  })
+
+  it('gives case03 its own complete story track with conditions grounded in case03 data', () => {
+    expect(storyForCase('case03')).toBe(CASE03_STORY)
+    expect(storyForCase('case03')).not.toBe(storyForCase('case01'))
+    const story = CASE03_STORY
+    const chapterIds = new Set(story.chapters.map(chapter => chapter.id))
+    expect(chapterIds.size).toBe(story.chapters.length)
+    expect(new Set(story.journal.map(page => page.id)).size).toBe(story.journal.length)
+    story.journal.forEach(page => expect(chapterIds.has(page.chapter), page.id).toBe(true))
+    story.chapters.forEach(chapter => expect(story.journal.some(page => page.chapter === chapter.id), chapter.id).toBe(true))
+
+    const flags = settableFlags()
+    const evidence = new Set(CASE_03.evidence.map(item => item.id))
+    const deductions = new Set(CASE_03.deductions.map(item => item.id))
+    const allConditions = [
+      ...story.chapters.map(item => item.when), ...story.journal.map(item => item.when),
+      ...story.timeline.map(item => item.when), ...story.suspectNotes.map(item => item.when),
+    ]
+    for (const cond of allConditions) {
+      cond.flags?.forEach(flag => expect(flags.has(flag), flag).toBe(true))
+      cond.evidence?.forEach(id => expect(evidence.has(id), id).toBe(true))
+      cond.deductions?.forEach(id => expect(deductions.has(id), id).toBe(true))
+    }
+    story.suspectNotes.forEach(note => expect(CASE_03.suspects.some(suspect => suspect.id === note.suspect), note.suspect).toBe(true))
+    expect(story.timeline.length).toBeGreaterThan(3)
+    expect(story.suspectNotes.length).toBeGreaterThanOrEqual(6)
   })
 
   it('unlocks the unlockable dossier entries through flags the dialogues really set', () => {

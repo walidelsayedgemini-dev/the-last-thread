@@ -43,6 +43,8 @@ export type RunBookmark = {
   position: { zone: 'abis' | 'city'; x: number; z: number; yaw: number }
 }
 
+export type MailboxProgress = { delivered: string[]; read: string[] }
+
 export function newProgressStats(): ProgressStats {
   return { photos: 0, hints: 0, wrongAccusations: 0, hintTiers: {} }
 }
@@ -72,6 +74,8 @@ export type Progress = {
   stats: ProgressStats
   /** Profile-scoped unlocks, shared by every completed case in this save slot. */
   achievements: string[]
+  /** Letters belong to the investigator's profile, not to an individual case snapshot. */
+  mailbox: MailboxProgress
   /** The in-story onboarding is shown once per profile, not once per browser. */
   tutorial: { completed: boolean }
 }
@@ -105,6 +109,7 @@ export function newProgress(mode: GameMode, caseId = 'case01'): Progress {
     position: { zone: 'abis', x: 30, z: 232, yaw: 0 },
     storyMinutes: 0, penaltyMs: 0, playMs: 0, stats,
     achievements: [], tutorial: { completed: false },
+    mailbox: { delivered: [], read: [] },
   }
 }
 
@@ -131,6 +136,20 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
   const c = (out.case ?? {}) as Partial<CaseSnapshot>
   const migratedCase = cleanSnapshot(c)
   const rawCases = out.cases && typeof out.cases === 'object' ? out.cases as Record<string, unknown> : {}
+  const rawMailbox = out.mailbox && typeof out.mailbox === 'object' ? out.mailbox as Record<string, unknown> : {}
+  const delivered = new Set(strings(rawMailbox.delivered))
+  const read = new Set(strings(rawMailbox.read))
+  for (const snapshot of [migratedCase, ...Object.values(rawCases)]) {
+    if (!snapshot || typeof snapshot !== 'object') continue
+    for (const flag of strings((snapshot as { flags?: unknown }).flags)) {
+      const got = flag.match(/^lt_got_(.+)$/)
+      const seen = flag.match(/^lt_read_(.+)$/)
+      if (got) delivered.add(got[1])
+      if (seen) { read.add(seen[1]); delivered.add(seen[1]) }
+    }
+  }
+  read.forEach(id => delivered.add(id))
+  const mailbox = { delivered: [...delivered], read: [...read] }
   const cases: Record<string, CaseSnapshot> = { ...base.cases, [caseId]: migratedCase }
   for (const [id, value] of Object.entries(rawCases)) {
     if (id === caseId || !value || typeof value !== 'object') continue
@@ -166,7 +185,7 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
     case: migratedCase, cases,
     position: { ...base.position, ...((out.position as object) ?? {}) },
     stats: caseStats[caseId], caseStats,
-    achievements: strings(out.achievements),
+    achievements: strings(out.achievements), mailbox,
     tutorial: { completed: Boolean((out.tutorial as { completed?: unknown } | undefined)?.completed) },
   }
 }

@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": 2,
-  "_comment": "Seed schedule for the real-events database. Entries with provisional=true are PLACEHOLDERS and must be replaced by the official fixture list: serve an updated copy of this file (or any URL set in EVENTS_SOURCE_URL) with a higher `version`/`updatedAt` and the game merges it without a new release. All times are Cairo local time.",
+  "version": 3,
+  "publishedAt": "2026-11-30",
+  "_comment": "أوقات المباريات بالتوقيت المحلي للقاهرة. التواريخ والأوقات مأخوذة من الجداول الرسمية للأندية/المسابقة، وروابط المصادر مرفقة مع كل حدث.",
   "events": [
     {
       "id": "weekly-friday-prayer",
@@ -34,58 +35,91 @@
       "updatedAt": 1
     },
     {
-      "id": "match-ittihad-sample-1",
+      "id": "match-ittihad-2026-12-08",
       "kind": "match_ittihad",
-      "title": "الاتحاد السكندري – مباراة (جدول تجريبي)",
-      "at": "2026-11-27T19:00",
-      "venue": "ستاد برج العرب",
-      "note": "موعد مؤقت للتجربة، يُستبدل بالجدول الرسمي.",
-      "provisional": true,
-      "source": "seed",
-      "updatedAt": 1
+      "title": "الاتحاد السكندري × الشرقية إنبي – الجولة العاشرة",
+      "at": "2026-12-08T20:00",
+      "venue": "استاد الإسكندرية",
+      "note": "الدوري المصري الممتاز؛ توقيت 20:00 موضح في تقرير مواعيد الجولة بتاريخ 26 نوفمبر.",
+      "source": "https://egyptianproleague.com/team/18/detials/13/matches",
+      "sources": [
+        {
+          "label": "جدول رابطة الأندية",
+          "url": "https://egyptianproleague.com/team/18/detials/13/matches"
+        },
+        {
+          "label": "تقرير اليوم السابع عن الموعد",
+          "url": "https://www.youm7.com/story/2026/11/26/%D9%85%D9%88%D8%A7%D8%B9%D9%8A%D8%AF-%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D8%AC%D9%88%D9%84%D8%A9-%D8%A7%D9%84%D8%B9%D8%A7%D8%B4%D8%B1%D8%A9-%D8%A8%D8%A7%D9%84%D8%AF%D9%88%D8%B1%D9%8A-%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%8A-%D9%88%D8%A7%D9%84%D9%82%D9%86%D9%88%D8%A7%D8%AA-%D8%A7%D9%84%D9%86%D8%A7%D9%82%D9%84%D8%A9/7629415"
+        }
+      ],
+      "updatedAt": 3
     },
     {
-      "id": "match-ittihad-sample-2",
-      "kind": "match_ittihad",
-      "title": "الاتحاد السكندري – مباراة (جدول تجريبي)",
-      "at": "2026-12-04T20:30",
-      "venue": "ستاد الإسكندرية",
-      "note": "موعد مؤقت للتجربة، يُستبدل بالجدول الرسمي.",
-      "provisional": true,
-      "source": "seed",
-      "updatedAt": 1
-    },
-    {
-      "id": "match-ittihad-sample-3",
-      "kind": "match_ittihad",
-      "title": "الاتحاد السكندري – مباراة (جدول تجريبي)",
-      "at": "2026-12-11T18:00",
-      "venue": "ستاد الإسكندرية",
-      "note": "موعد مؤقت للتجربة، يُستبدل بالجدول الرسمي.",
-      "provisional": true,
-      "source": "seed",
-      "updatedAt": 1
-    },
-    {
-      "id": "match-ittihad-2026-12-03",
-      "kind": "match_ittihad",
-      "title": "طلائع الجيش – الاتحاد السكندري (الدوري الممتاز)",
-      "at": "2026-12-03T20:00",
-      "venue": "استاد جهاز الرياضة العسكري",
-      "note": "موعد منشور على موقع في الجول وقت كتابة اللعبة (٢٥ نوفمبر ٢٠٢٦)؛ قد يتعدّل بقرار المسابقة.",
-      "source": "filgoal.com",
-      "updatedAt": 2
-    },
-    {
-      "id": "match-ahly-league-sample",
+      "id": "match-ahly-2026-12-06",
       "kind": "match_ahly",
-      "title": "الأهلي في الدوري الممتاز (ياسين وأصحابه بيتجمعوا في قهوة عم مهدي)",
-      "at": "2026-11-28T19:30",
-      "venue": "ستاد القاهرة الدولي",
-      "note": "ياسين أهلاوي متعصّب، وعم مهدي وأحمد بشير بيتلمّوا على قهوة قرية ١٥ وقت ماتش الأهلي.",
-      "provisional": true,
-      "source": "seed",
-      "updatedAt": 2
+      "title": "الأهلي × أسكو دي كارا – كأس الكونفدرالية",
+      "at": "2026-12-06T18:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي لموسم 2026/2027.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
+    },
+    {
+      "id": "match-ahly-2026-12-10",
+      "kind": "match_ahly",
+      "title": "الأهلي × غزل المحلة – الدوري العام",
+      "at": "2026-12-10T20:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي لموسم 2026/2027.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
+    },
+    {
+      "id": "match-ahly-2026-12-15",
+      "kind": "match_ahly",
+      "title": "الأهلي × بترول أسيوط – الدوري العام",
+      "at": "2026-12-15T17:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي لموسم 2026/2027.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
+    },
+    {
+      "id": "match-ahly-2026-12-20",
+      "kind": "match_ahly",
+      "title": "الأهلي × الرجاء البيضاوي – كأس الكونفدرالية",
+      "at": "2026-12-20T18:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي؛ تقويم المصدر الرسمي يحددها يوم 20 ديسمبر.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
+    },
+    {
+      "id": "match-ahly-2026-12-24",
+      "kind": "match_ahly",
+      "title": "الأهلي × سيراميكا كليوباترا – الدوري العام",
+      "at": "2026-12-24T20:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي لموسم 2026/2027.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
+    },
+    {
+      "id": "match-ahly-2026-12-29",
+      "kind": "match_ahly",
+      "title": "الأهلي × الاتحاد السكندري – الدوري العام",
+      "at": "2026-12-29T20:00",
+      "note": "الموعد الرسمي حسب جدول النادي الأهلي لموسم 2026/2027.",
+      "source": "https://www.alahlyegypt.com/ar/football/schedule",
+      "sources": [{ "label": "جدول النادي الأهلي الرسمي", "url": "https://www.alahlyegypt.com/ar/football/schedule" }],
+      "updatedAt": 3
     }
+  ],
+  "removed": [
+    "match-ittihad-sample-1",
+    "match-ittihad-sample-2",
+    "match-ittihad-sample-3",
+    "match-ittihad-2026-12-03",
+    "match-ahly-league-sample"
   ]
 }

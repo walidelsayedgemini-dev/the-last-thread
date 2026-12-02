@@ -11,6 +11,8 @@
  */
 import { FALLBACK_HINT, LOCAL_HINTS } from '../data/hints'
 
+const REMOTE_FAILURE_COOLDOWN_MS = 30_000
+
 export type HintContext = {
   objectiveId: string
   objectiveTitle: string
@@ -60,6 +62,8 @@ export class RemoteChatProvider implements HintProvider {
 export class HintService {
   private readonly tiers = new Map<string, 1 | 2 | 3>()
   private lastAt = -Infinity
+  private remoteRetryAt = -Infinity
+  private remoteGeneration = 0
 
   constructor(
     private readonly local: HintProvider = new LocalHintProvider(),
@@ -70,6 +74,8 @@ export class HintService {
 
   setRemote(provider: HintProvider | undefined): void {
     this.remote = provider
+    this.remoteRetryAt = -Infinity
+    this.remoteGeneration++
   }
 
   get remoteEnabled(): boolean {
@@ -89,11 +95,16 @@ export class HintService {
     const tier = this.tiers.get(ctx.objectiveId) ?? 1
     this.tiers.set(ctx.objectiveId, tier === 3 ? 3 : ((tier + 1) as 2 | 3))
     const full: HintContext = { ...ctx, tier }
-    if (this.remote) {
+    const remote = this.remote
+    if (remote && (typeof navigator === 'undefined' || navigator.onLine !== false) && this.clock() >= this.remoteRetryAt) {
+      const remoteGeneration = this.remoteGeneration
       try {
-        return { text: await this.remote.hint(full), source: 'remote', tier }
+        return { text: await remote.hint(full), source: 'remote', tier }
       } catch {
-        // Fall through to the offline hints.
+        // Avoid repeated failures during a short outage; setRemote always resets this window.
+        if (remoteGeneration === this.remoteGeneration) {
+          this.remoteRetryAt = this.clock() + REMOTE_FAILURE_COOLDOWN_MS
+        }
       }
     }
     return { text: await this.local.hint(full), source: 'local', tier }

@@ -1,9 +1,36 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { HintService, type HintProvider } from '../src/services/hints'
 import { MAX_PROFILES, PROGRESS_VERSION, ProfileService, migrate, newProgress } from '../src/services/profiles'
-import { MemoryStorage } from '../src/services/storage'
+import { LocalStorageAdapter, MemoryStorage } from '../src/services/storage'
 import { dialogueSpeedRate, parseSettings, rootFontSize, SettingsStore } from '../src/engine/save'
 import { CrashReporter } from '../src/services/crash'
+
+describe('LocalStorageAdapter', () => {
+  it('notifies immediately on the first failed profile write and keeps the newer value in memory', () => {
+    const values = new Map<string, string>()
+    const local = {
+      get length() { return values.size },
+      key: (index: number) => [...values.keys()][index] ?? null,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key.startsWith('ltt.profile.')) throw new DOMException('quota exceeded', 'QuotaExceededError')
+        values.set(key, value)
+      },
+      removeItem: (key: string) => { values.delete(key) },
+    }
+    const onDegraded = vi.fn()
+    vi.stubGlobal('localStorage', local)
+    try {
+      const storage = new LocalStorageAdapter(onDegraded)
+      storage.set('ltt.profile.p1', 'new progress')
+      expect(onDegraded).toHaveBeenCalledOnce()
+      expect(storage.isDegraded).toBe(true)
+      expect(storage.get('ltt.profile.p1')).toBe('new progress')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
 
 describe('ProfileService', () => {
   it('creates, saves, lists and reloads profiles', () => {

@@ -44,6 +44,7 @@ export class DialogueView {
   private readonly hintEl: HTMLElement
   private readonly choicesEl: HTMLElement
   private readonly moreEl: HTMLButtonElement
+  private readonly leaveButton: HTMLButtonElement
   private readonly speakWrap: HTMLElement
   private readonly historyButton: HTMLButtonElement
   private readonly historyCount: HTMLElement
@@ -57,6 +58,7 @@ export class DialogueView {
   private typing = 0
   private full = ''
   private onClose?: () => void
+  private returnFocus?: HTMLElement
   private flush?: () => void
   private who?: CharacterProfile
   private playerName = ''
@@ -79,11 +81,13 @@ export class DialogueView {
     this.historyCount = h('small', null, '٠')
     this.historyButton = h('button', { class: 'dlg-history-toggle', type: 'button', 'aria-controls': 'dlg-history-panel', 'aria-expanded': 'false', onclick: () => this.toggleHistory() }, 'السجل', this.historyCount)
     this.historyPanel = h('section', { id: 'dlg-history-panel', class: 'dlg-history-panel', hidden: true, role: 'region', 'aria-label': 'سجل الحوار', tabindex: '-1' })
+    this.leaveButton = h('button', { class: 'dlg-leave', 'aria-label': 'إنهاء الحوار', onclick: () => this.close() }, '✕', h('span', null, 'سيب الحوار'))
+    this.nameEl.tabIndex = -1
     this.el = h('section', { class: 'dialogue', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'حوار' },
       this.backdrop,
       this.npcArt,
       this.playerArt,
-      h('button', { class: 'dlg-leave', 'aria-label': 'إنهاء الحوار', onclick: () => this.close() }, '✕', h('span', null, 'سيب الحوار')),
+      this.leaveButton,
       h('div', { class: 'dlg-box' },
         h('header', { class: 'dlg-speaker' }, this.nameEl, this.roleEl, this.historyButton, this.speakWrap),
         this.historyPanel,
@@ -102,6 +106,7 @@ export class DialogueView {
   }
 
   start(session: DialogueSession, who: CharacterProfile, playerName: string, onClose: () => void, flush: () => void, ctx: DialogueContext = {}): void {
+    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     this.flush = flush
     this.session = session
     this.who = who
@@ -118,6 +123,7 @@ export class DialogueView {
     this.backdrop.style.backgroundImage = ctx.backdrop ? `url("${ctx.backdrop}")` : ''
     this.el.style.setProperty('--accent', who.figure.accent)
     this.el.hidden = false
+    this.leaveButton.focus({ preventScroll: true })
     this.el.classList.remove('leaving')
     this.el.classList.add('entering')
     window.setTimeout(() => this.el.classList.remove('entering'), 500)
@@ -166,6 +172,7 @@ export class DialogueView {
     this.currentLineRemembered = false
     this.typing = 0
     this.textEl.textContent = ''
+    this.hintEl.textContent = 'اضغط على الكلام أو Space / Enter / E لتسريع السطر.'
     this.hintEl.hidden = false
     setChildren(this.choicesEl)
     this.moreEl.hidden = true
@@ -229,10 +236,15 @@ export class DialogueView {
     if (lastLine && v && v.choices.length > 0) {
       setChildren(this.choicesEl, v.choices.map((c, i) => this.choiceButton(c, i)))
       this.moreEl.hidden = true
+      this.hintEl.hidden = true
       this.choicesEl.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
     } else {
       this.moreEl.hidden = false
       this.moreEl.textContent = lastLine && v?.finished ? 'إنهاء الحوار' : 'كمّل'
+      this.hintEl.textContent = lastLine && v?.finished
+        ? 'اضغط «إنهاء الحوار» أو Space / Enter / E للرجوع.'
+        : 'اضغط «كمّل» أو Space / Enter / E للمتابعة.'
+      this.hintEl.hidden = false
     }
   }
 
@@ -282,6 +294,29 @@ export class DialogueView {
   /** Keyboard while open. Returns true when handled. */
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
+    if (e.code === 'Tab') {
+      const items = [...this.el.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+        .filter(item => !item.hidden && !item.closest('[hidden]') && item.getClientRects().length > 0)
+      if (!items.length) {
+        e.preventDefault()
+        this.leaveButton.focus({ preventScroll: true })
+        return true
+      }
+      const active = document.activeElement
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (e.shiftKey && (active === first || !this.el.contains(active))) {
+        e.preventDefault()
+        last.focus({ preventScroll: true })
+        return true
+      }
+      if (!e.shiftKey && (active === last || !this.el.contains(active))) {
+        e.preventDefault()
+        first.focus({ preventScroll: true })
+        return true
+      }
+      return false
+    }
     if (e.code === 'Escape') {
       this.close()
       return true
@@ -292,7 +327,7 @@ export class DialogueView {
       return true
     }
     if (['Space', 'Enter', 'KeyE', 'NumpadEnter'].includes(e.code)) {
-      if (document.activeElement instanceof HTMLButtonElement && this.choicesEl.contains(document.activeElement)) return false
+      if (e.target instanceof Element && e.target.closest('button, a[href], input, textarea, select, [role="button"], [contenteditable="true"]')) return false
       this.next()
       return true
     }
@@ -307,8 +342,14 @@ export class DialogueView {
     this.session?.end()
     this.flush?.()
     this.audio.play('back')
+    const returnFocus = this.returnFocus
+    this.returnFocus = undefined
     const cb = this.onClose
     this.onClose = undefined
     cb?.()
+    requestAnimationFrame(() => {
+      if (returnFocus?.isConnected && !returnFocus.closest('[hidden]')) returnFocus.focus({ preventScroll: true })
+      else document.querySelector<HTMLElement>('.investigation:not([hidden]) .inv-stage')?.focus({ preventScroll: true })
+    })
   }
 }

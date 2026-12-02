@@ -19,6 +19,7 @@ function cleanup() {
 }
 async function fail(msg) {
   console.error(`smoke: FAIL — ${msg}`)
+  await browser?.contexts().at(-1)?.pages().at(-1)?.screenshot({ path: `${out}/failure.png` }).catch(() => {})
   await browser?.close().catch(() => {})
   cleanup()
   process.exit(1)
@@ -34,11 +35,12 @@ async function waitForServer() {
   throw new Error('preview server did not start')
 }
 
-async function open(context, errors, query) {
+async function open(context, errors, query, prepare) {
   const page = await context.newPage()
   page.on('console', m => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', e => errors.push(String(e)))
   page.on('response', r => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url()}`))
+  await prepare?.(page)
   await page.goto(base + query)
   await page.waitForFunction(() => window.__ltt?.session || document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 60_000 })
   return page
@@ -70,6 +72,7 @@ try {
   const errors = []
 
   // ---- 1. Main menu and the active 2D scene -------------------------------------------------------------------------
+  if (!process.env.SMOKE_MOBILE_ONLY && !process.env.SMOKE_SETTINGS_ONLY) {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ar-EG' })
   const title = await open(desktop, errors, '')
   await title.waitForFunction(() => document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 30_000 })
@@ -109,9 +112,44 @@ try {
   assert(recapKeyboard.fPrevented && recapKeyboard.fileStayedClosed, 'the recap dialog must consume gameplay shortcuts without opening the case file')
   await page.keyboard.press('F')
   await page.waitForSelector('.casefile:not([hidden])')
+  const fileTabList = page.getByRole('tablist', { name: 'أقسام ملف القضية' })
+  const fileTabs = fileTabList.getByRole('tab')
+  const filePanel = page.getByRole('tabpanel')
+  assert(await fileTabList.count() === 1 && await fileTabs.count() >= 2, 'the case-file tabs are missing an accessible tab list')
+  assert(await filePanel.count() === 1, 'the selected case-file content is missing its tab panel')
+  const selectedAtOpen = fileTabList.getByRole('tab', { selected: true })
+  assert(await selectedAtOpen.getAttribute('aria-controls') === 'cf-panel', 'the selected tab does not control the case-file panel')
+  assert(await filePanel.getAttribute('aria-labelledby') === await selectedAtOpen.getAttribute('id'), 'the case-file panel is not labelled by the selected tab')
+  const evidenceTab = fileTabs.filter({ hasText: 'الأدلة' })
+  await evidenceTab.focus()
+  await page.keyboard.press('Enter')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'evidence'), 'activating a case-file tab lost keyboard focus')
+  assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'evidence', 'Enter did not select the focused case-file tab')
+  await page.keyboard.press('ArrowLeft')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'letters'), 'RTL ArrowLeft did not move to and focus the next case-file tab')
+  assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'letters', 'RTL arrow navigation did not activate the next case-file tab')
+  await page.keyboard.press('Tab')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'journal'), 'Tab was intercepted instead of moving naturally to the next case-file tab')
+  assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'letters', 'native Tab navigation changed the selected tab')
+  await page.keyboard.press('Shift+Tab')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'letters'), 'Shift+Tab was intercepted instead of returning to the previous case-file tab')
+  await page.keyboard.press('Home')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'board'), 'Home did not return focus to the first case-file tab')
+  assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'board', 'Home did not activate the first case-file tab')
   await page.keyboard.press('Escape')
   await page.locator('.casefile').waitFor({ state: 'hidden' })
+  const tilePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmz8AAAAASUVORK5CYII=', 'base64')
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
+  await page.route('https://server.arcgisonline.com/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tilePng }))
   await page.evaluate(() => window.__ltt.investigation.setTab('map'))
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
+  const firstMapGoal = await page.evaluate(() => {
+    const marker = document.querySelector('.rm-pin.goal')?.parentElement
+    const label = marker?.getAttribute('aria-label')
+    return { label, note: document.querySelector('.rm-goal')?.textContent, place: window.__ltt.session.engine.currentObjective()?.place }
+  })
+  assert(firstMapGoal.place && firstMapGoal.label?.includes('الهدف الحالي') && firstMapGoal.note?.includes(firstMapGoal.label.split(': ').at(-1) ?? ''),
+    `first real-map mount did not give the objective marker an accessible name: ${JSON.stringify(firstMapGoal)}`)
   await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة مرسومة' }).click()
   for (const width of [421, 480, 560]) {
     await page.setViewportSize({ width, height: 900 })
@@ -119,10 +157,15 @@ try {
       const svg = document.querySelector('.inv-map-svg')
       const cards = [...document.querySelectorAll('.inv-map-card')].map(el => el.getBoundingClientRect())
       const overlaps = cards.some((a, i) => cards.slice(i + 1).some(b => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)))
-      return { svgDisplay: svg ? getComputedStyle(svg).display : 'missing', count: cards.length, tooSmall: cards.some(r => r.width < 44 || r.height < 44), overlaps }
+      const map = document.querySelector('.inv-map')?.getBoundingClientRect()
+      const navEl = document.querySelector('.inv-mobile-nav')
+      const nav = navEl?.getBoundingClientRect()
+      const navVisible = !!navEl && getComputedStyle(navEl).display !== 'none'
+      const navOverlap = !!map && !!nav && navVisible && map.bottom > nav.top + 1
+      return { svgDisplay: svg ? getComputedStyle(svg).display : 'missing', count: cards.length, tooSmall: cards.some(r => r.width < 44 || r.height < 44), overlaps, navVisible, navOverlap, mapBottom: map?.bottom, navTop: nav?.top }
     })
-    assert(mapTargets.svgDisplay === 'none' && mapTargets.count > 0 && !mapTargets.tooSmall && !mapTargets.overlaps,
-      `map touch targets overlap or are too small at ${width}px: ${JSON.stringify(mapTargets)}`)
+    assert(mapTargets.svgDisplay === 'none' && mapTargets.count > 0 && !mapTargets.tooSmall && !mapTargets.overlaps && mapTargets.navVisible && !mapTargets.navOverlap,
+      `map touch targets overlap or the mobile dock covers the map at ${width}px: ${JSON.stringify(mapTargets)}`)
   }
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.evaluate(() => window.__ltt.investigation.setTab('scene'))
@@ -144,6 +187,145 @@ try {
   assert((await snap(page)).tab === 'scene', 'the objective CTA did not keep the player on the target scene')
   assert((await snap(page)).place === 'mahmoud_house', 'the objective CTA did not take the player to the objective scene')
   assert(await page.locator('.inv-guide').count() === 1, 'the objective guide is missing at the objective scene')
+
+  // The real Leaflet map must refit after a user has zoomed/panned away and reopens its tab.
+  await page.locator('.inv-nav-btn').nth(1).click()
+  await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 15_000 })
+  const mapScope = page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' })
+  assert(await mapScope.count() === 1, 'the real map should start in show-all scope and offer a regional focus')
+  const accessibleGoal = await page.evaluate(() => {
+    const marker = document.querySelector('.rm-pin.goal')?.parentElement
+    return { count: document.querySelectorAll('.rm-pin.goal').length, note: document.querySelector('.rm-goal')?.textContent,
+      markerLabel: marker?.getAttribute('aria-label'), objective: window.__ltt.session.engine.currentObjective()?.place }
+  })
+  assert(accessibleGoal.objective && accessibleGoal.count === 1 && accessibleGoal.note?.includes('الهدف الحالي') && accessibleGoal.markerLabel?.includes('الهدف الحالي'),
+    `real map did not mark and describe the active objective: ${JSON.stringify(accessibleGoal)}`)
+  const tileReset = await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    const staleLayer = map.tiles
+    map.loaded = 12; map.failed = 5; map.reportedBad = true
+    map.toggleStyle()
+    const reset = map.loaded === 0 && map.failed === 0 && map.reportedBad === false
+    staleLayer.fire('tileerror')
+    const staleIgnored = map.loaded === 0 && map.failed === 0
+    map.toggleStyle()
+    return { reset, staleIgnored }
+  })
+  assert(tileReset.reset && tileReset.staleIgnored, `tile counters leaked across map sources: ${JSON.stringify(tileReset)}`)
+  const allMarkers = await page.locator('.rm-canvas .leaflet-marker-icon').count()
+  const markerVisible = () => page.evaluate(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  })
+  assert(allMarkers > 5 && await markerVisible(), `show-all map did not display places around Mahmoud’s house (${allMarkers} markers)`)
+  await mapScope.click()
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).waitFor({ state: 'visible' })
+  await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length < count, allMarkers)
+  assert(await page.locator('.rm-canvas .leaflet-marker-icon').count() < allMarkers, 'regional focus did not narrow the visible marker set')
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'اعرض الكل' }).click()
+  await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).waitFor({ state: 'visible' })
+  await page.waitForFunction(count => document.querySelectorAll('.rm-canvas .leaflet-marker-icon').length === count, allMarkers)
+
+  const panMapAway = async () => {
+    const box = await page.locator('.rm-canvas').boundingBox()
+    assert(box, 'real map canvas has no visible size')
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(0, -600)
+    await page.waitForTimeout(180)
+    for (let i = 0; i < 3 && await markerVisible(); i += 1) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * .9, box.y + box.height * .72, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(180)
+    }
+  }
+  await panMapAway()
+  assert(!await markerVisible(), 'zoom-and-pan test did not move the current place out of view')
+
+  const fitButton = page.locator('.rm-bar .rm-fit')
+  assert(await fitButton.textContent() === 'رجّعني لمكاني', 'the real map is missing the reset-to-location control')
+  await page.evaluate(() => {
+    const canvas = document.querySelector('.rm-canvas')
+    if (!canvas) throw new Error('real map canvas is missing')
+    canvas.style.setProperty('width', '0px', 'important')
+    canvas.style.setProperty('height', '0px', 'important')
+    canvas.style.setProperty('min-height', '0px', 'important')
+    canvas.style.setProperty('border', '0px', 'important')
+    const zero = canvas.getBoundingClientRect().width === 0 && canvas.getBoundingClientRect().height === 0
+    document.querySelector('.rm-fit')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    window.setTimeout(() => { canvas.style.removeProperty('width'); canvas.style.removeProperty('height'); canvas.style.removeProperty('min-height'); canvas.style.removeProperty('border') }, 100)
+    return zero
+  }).then(zero => assert(zero, 'real map zero-size retry regression did not create a zero-sized container'))
+  const zeroSizeRefitRecovered = await page.waitForFunction(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker || !canvas.width || !canvas.height) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  }, null, { timeout: 5_000 }).then(() => true).catch(() => false)
+  if (!zeroSizeRefitRecovered) {
+    const mapState = await page.evaluate(() => {
+      const rect = el => {
+        const r = el?.getBoundingClientRect()
+        return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null
+      }
+      return { canvas: rect(document.querySelector('.rm-canvas')), currentMarker: rect(document.querySelector('.rm-pin.current')), markers: document.querySelectorAll('.rm-pin').length }
+    })
+    throw new Error(`zero-size map refit did not restore the current marker: ${JSON.stringify(mapState)}`)
+  }
+  await panMapAway()
+  assert(!await markerVisible(), 'second pan did not move the current place out of view before reopening')
+  await page.locator('.inv-nav-btn').first().click()
+  await page.locator('.inv-nav-btn').nth(1).click()
+  await page.locator('.rm-canvas .leaflet-marker-icon').first().waitFor({ state: 'visible', timeout: 10_000 })
+  const reopenedMapFit = await page.waitForFunction(() => {
+    const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
+    const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
+    if (!canvas || !marker || !canvas.width || !canvas.height) return false
+    const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
+    return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
+  }, null, { timeout: 5_000 }).then(() => true).catch(() => false)
+  if (!reopenedMapFit) {
+    const mapState = await page.evaluate(() => {
+      const realMap = window.__ltt.investigation.realMap
+      const map = realMap.map
+      const bounds = el => { const r = el?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height } }
+      return { tab: window.__ltt.investigation.currentTab, canvas: bounds(document.querySelector('.rm-canvas')),
+        marker: bounds(document.querySelector('.rm-pin.current')), size: map?.getSize(), center: map?.getCenter(), zoom: map?.getZoom(),
+        fitFrame: realMap.fitFrame, generation: realMap.fitGeneration, scope: realMap.scope }
+    })
+    throw new Error(`reopening the real map did not refit the current place: ${JSON.stringify(mapState)}`)
+  }
+  assert(await markerVisible(), 'reopening the real-map tab did not refit the current place after panning away')
+  assert(await page.locator('.rm-bar .rm-chip').filter({ hasText: 'ركّز على المنطقة' }).count() === 1, 'reopened real map did not default to show-all scope')
+  await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    map.loaded = 0; map.failed = 0; map.reportedBad = false
+    const activeLayer = map.tiles
+    for (let i = 0; i < 6; i++) activeLayer.fire('tileerror')
+  })
+  await page.waitForFunction(() => window.__ltt.investigation.mapKind === 'drawn' && document.querySelector('.inv-map-svg'), null, { timeout: 5_000 })
+  assert(await page.locator('.inv-map-svg').isVisible(), 'six failed tiles did not recover to the drawn map')
+  await page.locator('.inv-map-switch button').filter({ hasText: 'خريطة حقيقية' }).click()
+  const retryState = await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    return { kind: window.__ltt.investigation.mapKind, failed: map.failed, reportedBad: map.reportedBad }
+  })
+  assert(retryState.kind === 'real' && retryState.failed === 0 && !retryState.reportedBad, `retry did not reset tile health: ${JSON.stringify(retryState)}`)
+  await page.evaluate(() => {
+    const map = window.__ltt.investigation.realMap
+    map.loaded = 0; map.failed = 0; map.reportedBad = false
+    for (let i = 0; i < 6; i++) map.tiles.fire('tileerror')
+  })
+  await page.waitForFunction(() => window.__ltt.investigation.mapKind === 'drawn' && document.querySelector('.inv-map-svg'), null, { timeout: 5_000 })
+  assert(await page.locator('.inv-map-svg').isVisible(), 'the retried map did not fall back after a second run of failed tiles')
+  await page.evaluate(() => window.__ltt.investigation.setTab('scene'))
+
   await page.evaluate(() => window.__ltt.selectPlace('zeinab_home'))
   await page.waitForFunction(() => window.__ltt.investigation.currentPlace === 'zeinab_home')
   await page.locator('.inv-people').first().waitFor({ state: 'visible', timeout: 5_000 })
@@ -158,17 +340,55 @@ try {
   // ---- 2. Talk to a character, then use the map to reach the bus stop ----------------------------------------------
   await page.locator('.inv-person').first().click()
   await page.waitForSelector('.dialogue:not([hidden])', { timeout: 10_000 })
-  assert(await page.locator('.dlg-hint').isVisible(), 'dialogue did not explain how to finish a typing line')
+  assert(await page.evaluate(() => document.querySelector('.dialogue')?.contains(document.activeElement)), 'opening dialogue did not move focus into the modal')
+  const focusTrap = await page.evaluate(() => {
+    const modal = document.querySelector('.dialogue')
+    const items = [...modal.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter(item => !item.hidden && !item.closest('[hidden]') && item.getClientRects().length > 0)
+    const first = items[0], last = items.at(-1)
+    first.focus()
+    const backwards = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    first.dispatchEvent(backwards)
+    const backwardWrapped = document.activeElement === last && backwards.defaultPrevented
+    const forwards = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(forwards)
+    return { backwardWrapped, forwardWrapped: document.activeElement === first && forwards.defaultPrevented }
+  })
+  assert(focusTrap.backwardWrapped && focusTrap.forwardWrapped, `dialogue focus did not wrap at its boundaries: ${JSON.stringify(focusTrap)}`)
+  await page.keyboard.press('F')
+  assert(await page.locator('.casefile').isHidden(), 'gameplay shortcut F opened the case file while dialogue was modal')
+  const dialogueHint = page.locator('.dlg-hint')
+  const openingHint = (await dialogueHint.textContent())?.trim() ?? ''
+  assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(openingHint), 'dialogue did not explain how to continue')
   await page.locator('.dlg-text-wrap').click()
-  assert(await page.locator('.dlg-hint').isHidden(), 'dialogue hint remained after finishing the typing line')
+  const choicesVisible = await page.locator('.dlg-choice').count() > 0
+  if (choicesVisible) assert(await dialogueHint.isHidden(), 'dialogue hint should yield to visible choices')
+  else {
+    const nextHint = (await dialogueHint.textContent())?.trim() ?? ''
+    assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(nextHint), 'dialogue did not explain how to continue after the line')
+  }
   await page.waitForFunction(() => {
     const image = document.querySelector('.dlg-art.npc img')
     return image?.complete && image.naturalWidth > 0
   })
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${out}/03-dialogue.png` })
-  await page.keyboard.press('Escape')
+  const longDialogue = await page.evaluate(() => {
+    const box = document.querySelector('.dlg-box')
+    const text = document.querySelector('.dlg-text')
+    const original = text.textContent
+    text.textContent = 'نص طويل قابل للتمرير مع تكبير الخط. '.repeat(180)
+    document.documentElement.style.setProperty('--text-scale', '1.4')
+    const result = { scrollable: getComputedStyle(box).overflowY === 'auto', needsScroll: box.scrollHeight > box.clientHeight }
+    text.textContent = original
+    document.documentElement.style.removeProperty('--text-scale')
+    return result
+  })
+  assert(longDialogue.scrollable && longDialogue.needsScroll, `large dialogue text cannot scroll inside its panel: ${JSON.stringify(longDialogue)}`)
+  await page.locator('.dlg-leave').focus()
+  await page.keyboard.press('Space')
   await page.waitForFunction(() => document.querySelector('.dialogue')?.hidden)
+  await page.waitForFunction(() => document.activeElement?.classList.contains('inv-stage'))
 
   await openMap(page)
   await (page.locator('.inv-place-card, .inv-map-card').filter({ hasText: 'موقف ميكروباص أبيس' }).first()).click()
@@ -203,6 +423,34 @@ try {
   await page.waitForFunction(() => window.__ltt.session.state.evidence.has('e_thread_door'), null, { timeout: 10_000 })
   assert((await snap(page)).evidence >= 1, 'the hotspot did not add evidence')
   assert((await page.locator('.inv-chips').textContent()).includes('خيط أحمر'), 'the scene did not show recovered evidence')
+  await page.setViewportSize({ width: 320, height: 780 })
+  const narrowMailButton = page.locator('.inv-mobile-nav.has-mail .inv-mail-btn')
+  await narrowMailButton.waitFor({ state: 'visible', timeout: 5_000 })
+  const narrowMail = await narrowMailButton.evaluate(button => {
+    const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width } }
+    const label = button.querySelector('.inv-mail-label')
+    const short = button.querySelector('.inv-mail-short')
+    const badge = button.querySelector('.inv-badge')
+    return {
+      ariaLabel: button.getAttribute('aria-label'), descriptionId: button.getAttribute('aria-describedby'),
+      description: document.getElementById(button.getAttribute('aria-describedby') ?? '')?.getAttribute('aria-label'),
+      nav: rect(button.closest('.inv-mobile-nav')), button: rect(button), fullLabelDisplay: getComputedStyle(label).display,
+      fullLabelText: label.textContent, shortDisplay: getComputedStyle(short).display, shortText: short.textContent,
+      shortHidden: short.getAttribute('aria-hidden'), shortRect: rect(short), badge: rect(badge),
+      documentOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }
+  })
+  assert(narrowMail.ariaLabel === 'الجوابات' && narrowMail.description === '١ جواب غير مقروء', `screen-reader mail name or unread count is incomplete: ${JSON.stringify(narrowMail)}`)
+  assert(narrowMail.fullLabelDisplay === 'none' && narrowMail.fullLabelText === 'الجوابات' && narrowMail.shortDisplay !== 'none' && narrowMail.shortText === 'جواب' && narrowMail.shortHidden === 'true', `320px mail label did not use the compact visual form: ${JSON.stringify(narrowMail)}`)
+  assert(narrowMail.shortRect.left >= narrowMail.button.left && narrowMail.shortRect.right <= narrowMail.button.right && narrowMail.badge.left >= narrowMail.button.left && narrowMail.badge.right <= narrowMail.button.right && !narrowMail.documentOverflow, `320px mail action or badge overflows its touch target: ${JSON.stringify(narrowMail)}`)
+  assert(await page.getByRole('navigation', { name: 'اختصارات التحقيق' }).getByRole('button', { name: 'الجوابات', description: '١ جواب غير مقروء' }).count() === 1, 'the compact mail action does not expose the full accessible name and unread count')
+  await page.screenshot({ path: `${out}/05-mail-320.png` })
+  await narrowMailButton.click()
+  assert(await page.locator('.casefile .cf-tab[data-tab="letters"][aria-selected="true"]').count() === 1, 'the 320px mail button did not open the answers tab')
+  await page.locator('.casefile .cf-tab[data-tab="board"]').click()
+  await page.keyboard.press('Escape')
+  await page.locator('.casefile').waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.locator('.inv-header [data-case-file]').click()
   await page.waitForSelector('.casefile:not([hidden])', { timeout: 5_000 })
   assert((await page.locator('.cf-folder').textContent()).includes('خيط أحمر على الباب'), 'the evidence was not added to the case file')
@@ -301,6 +549,8 @@ try {
   const pauseCopy = await page.locator('.controls').textContent()
   assert(/الخريطة/.test(pauseCopy) && !/WASD|كاميرا|زاوية الكاميرا/.test(pauseCopy), 'pause menu still gives obsolete 3D controls')
   await page.evaluate(() => window.__ltt.shell.go('settings', 'pause'))
+  const updateNotice = page.locator('.settings-update-note')
+  assert(await updateNotice.getAttribute('role') === 'note' && /تحديث جديد.*أحدث APK/.test(await updateNotice.textContent()), 'Android APK manual-update notice is missing')
   const normalFontSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
   await page.locator('.size-opt[data-size="large"]').click()
   const largeFontSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
@@ -329,6 +579,21 @@ try {
   await page.locator('.inv-d-open').click()
   await page.waitForSelector('.casefile:not([hidden])')
   assert(await page.locator('.pin-card-art').count() === 3, 'collected evidence images are missing from the thread board')
+  const dragClue = page.locator('.pin-card[data-evidence-id="e_survey_book"]')
+  const dragStart = await dragClue.boundingBox()
+  const oldLeft = await dragClue.evaluate(el => parseFloat(el.style.left))
+  assert(dragStart, 'desktop drag clue has no visible size')
+  await page.mouse.move(dragStart.x + dragStart.width / 2, dragStart.y + dragStart.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(dragStart.x + dragStart.width / 2 + 18, dragStart.y + dragStart.height / 2 + 12, { steps: 4 })
+  await page.mouse.up()
+  assert(await dragClue.evaluate(el => parseFloat(el.style.left)) > oldLeft, 'optional desktop card drag no longer works')
+  assert(await page.locator('.pin-card[aria-pressed="true"]').count() === 0, 'desktop dragging accidentally selected a clue')
+  await dragClue.focus()
+  await page.keyboard.press('Enter')
+  assert(await dragClue.getAttribute('aria-pressed') === 'true', 'keyboard no longer selects the first clue')
+  await page.keyboard.press('Escape')
+  assert(await page.locator('.casefile').isVisible() && await page.locator('.pin-card[aria-pressed="true"]').count() === 0, 'keyboard cancel should leave the board open')
   await page.screenshot({ path: `${out}/05d-photo-board.png` })
   await page.locator('.cf-close').click()
 
@@ -400,10 +665,176 @@ try {
   await night.close()
   await desktop.close()
 
-  // ---- 6. Phone layout and touch-friendly 2D navigation ------------------------------------------------------------
+  const storageTestContext = await browser.newContext({ viewport: { width: 900, height: 700 }, locale: 'ar-EG', acceptDownloads: true })
+  const storageTestPage = await open(storageTestContext, errors, '?autostart=story&storage-test', page => page.addInitScript(() => {
+    const originalSetItem = Storage.prototype.setItem
+    let failedProfileWrite = false
+    Storage.prototype.setItem = function (key, value) {
+      if (!failedProfileWrite && key.startsWith('ltt.profile.')) {
+        failedProfileWrite = true
+        throw new DOMException('profile storage unavailable', 'QuotaExceededError')
+      }
+      return originalSetItem.call(this, key, value)
+    }
+  }))
+  await storageTestPage.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
+  const degraded = await storageTestPage.evaluate(() => {
+    return { degraded: window.__ltt.storage.isDegraded, state: document.querySelector('.save-chip')?.dataset.state,
+      text: document.querySelector('.save-chip')?.textContent }
+  })
+  assert(degraded.degraded && degraded.state === 'degraded' && degraded.text?.includes('مؤقت'), `first profile write failure did not immediately show a persistent warning: ${JSON.stringify(degraded)}`)
+  await storageTestPage.waitForTimeout(5_800)
+  assert(await storageTestPage.locator('.save-chip[data-state="degraded"]').isVisible(), 'the local-storage warning disappeared while storage remained degraded')
+  const [backupDownload] = await Promise.all([
+    storageTestPage.waitForEvent('download'),
+    storageTestPage.locator('.save-chip-export').click(),
+  ])
+  assert(backupDownload.suggestedFilename() === 'al-khayt-al-akheer-save.json', 'the persistent warning did not export the active investigation file')
+  assert(await storageTestPage.locator('.save-chip[data-state="degraded"]').isVisible(), 'exporting a backup cleared the unresolved local-storage warning')
+  await storageTestPage.close()
+  await storageTestContext.close()
+  }
+
+  // ---- 6. Settings: accessibility controls, persistence, and narrow-screen layout -------------------------------
+  const settingsContext = await browser.newContext({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
+  console.log('smoke: settings test started')
+  // Use the real title menu: ?autostart intentionally switches the app to MemoryStorage and omits the production path.
+  const settingsPage = await open(settingsContext, errors, '')
+  const openSettings = async () => {
+    await settingsPage.locator('.title-menu button').filter({ hasText: 'الإعدادات' }).click()
+    await settingsPage.locator('.settings').waitFor({ state: 'visible' })
+  }
+  await openSettings()
+  assert(await settingsPage.getByRole('radiogroup', { name: 'حجم الخط' }).count() === 1, 'settings do not expose the text-size choices as a named radio group')
+  assert(await settingsPage.getByRole('checkbox', { name: 'تقليل الحركة' }).count() === 1, 'reduced-motion setting is not accessible by label')
+  for (const name of ['الصوت', 'القراءة والإتاحة', 'طريقة الاستخدام', 'الخصوصية والخدمات']) {
+    assert(await settingsPage.getByRole('group', { name, exact: true }).count() === 1, `settings group is missing: ${name}`)
+  }
+  assert(await settingsPage.getByRole('region', { name: 'معاينة القراءة' }).count() === 1, 'settings have no reading preview')
+
+  await settingsPage.locator('.size-opt[data-size="large"]').tap()
+  const largeSizeButton = settingsPage.locator('.size-opt[data-size="large"]')
+  await largeSizeButton.focus()
+  await settingsPage.keyboard.press('ArrowLeft')
+  assert(await settingsPage.locator('.size-opt[data-size="xlarge"]').evaluate(el => document.activeElement === el && el.getAttribute('aria-checked') === 'true'), 'RTL radio arrows lost focus or failed to select the next text size')
+  await settingsPage.keyboard.press('Home')
+  assert(await settingsPage.locator('.size-opt[data-size="normal"]').evaluate(el => document.activeElement === el && el.getAttribute('aria-checked') === 'true'), 'Home failed to focus and select normal text size')
+  await settingsPage.keyboard.press('End')
+  assert(await settingsPage.locator('.size-opt[data-size="xlarge"]').evaluate(el => document.activeElement === el && el.getAttribute('aria-checked') === 'true'), 'End failed to focus and select the last text size')
+  await largeSizeButton.click()
+  assert(await largeSizeButton.evaluate(el => document.activeElement === el), 'changing text size recreated the settings page and discarded focus')
+  await settingsPage.getByRole('checkbox', { name: 'تقليل الحركة' }).check()
+  await settingsPage.getByRole('checkbox', { name: 'تباين عالي (أوضح في الشمس)' }).check()
+  await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).uncheck()
+  await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).check()
+  await settingsPage.locator('.settings input[type="range"]').first().evaluate(input => {
+    input.value = '0.35'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  assert(await settingsPage.locator('.settings-volume').first().textContent() === '٣٥٪', 'audio percentage did not update with the range input')
+  assert(await settingsPage.getByRole('slider', { name: 'صوت المزيكا' }).getAttribute('aria-valuetext') === '٣٥٪', 'audio slider did not expose its percentage for assistive technology')
+  await settingsPage.getByRole('button', { name: 'جرّب صوت المؤثرات' }).click()
+  assert((await settingsPage.locator('.settings-status').textContent()).includes('الصوت مكتوم'), 'muted sound preview did not explain why it is silent')
+  await settingsPage.locator('.settings select[aria-label="سرعة ظهور الحوار"]').selectOption('fast')
+  const appliedSettings = await settingsPage.evaluate(() => ({
+    reducedMotion: document.body.classList.contains('reduced-motion'),
+    highContrast: document.body.classList.contains('high-contrast'),
+    textSize: document.documentElement.dataset.textSize,
+    volume: document.querySelector('.settings input[type="range"]')?.value,
+    dialogueSpeed: document.querySelector('.settings select[aria-label="سرعة ظهور الحوار"]')?.value,
+  }))
+  assert(appliedSettings.textSize === 'large', 'text-size selection did not apply immediately')
+  assert(appliedSettings.reducedMotion && appliedSettings.highContrast,
+    'accessibility settings did not apply immediately')
+  assert(await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && !await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).isChecked()
+    && Math.abs(Number(appliedSettings.volume) - 0.35) < 0.001 && appliedSettings.dialogueSpeed === 'fast',
+    `settings controls did not update their values: ${JSON.stringify(appliedSettings)}`)
+  console.log('smoke: settings applied; checking persistence after reload')
+
+  await settingsPage.reload()
+  await settingsPage.locator('.title-menu').waitFor({ state: 'visible', timeout: 60_000 })
+  await openSettings()
+  const persistedSettings = await settingsPage.evaluate(() => ({
+    reducedMotion: document.body.classList.contains('reduced-motion'),
+    highContrast: document.body.classList.contains('high-contrast'),
+    textSize: document.documentElement.dataset.textSize,
+    volume: document.querySelector('.settings input[type="range"]')?.value,
+    dialogueSpeed: document.querySelector('.settings select[aria-label="سرعة ظهور الحوار"]')?.value,
+  }))
+  assert(persistedSettings.textSize === 'large' && await settingsPage.locator('.size-opt[data-size="large"]').getAttribute('aria-checked') === 'true',
+    `text size was not restored after reload: ${JSON.stringify(persistedSettings)}`)
+  assert(persistedSettings.reducedMotion && persistedSettings.highContrast,
+    'accessibility preferences were not restored after reload')
+  assert(await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && !await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).isChecked()
+    && Math.abs(Number(persistedSettings.volume) - 0.35) < 0.001 && persistedSettings.dialogueSpeed === 'fast',
+    `settings values were not restored after reload: ${JSON.stringify(persistedSettings)}`)
+  console.log('smoke: settings persisted; checking narrow layouts')
+  assert(await settingsPage.locator('.settings input[type="range"]').first().inputValue() === '0.35', 'settings UI did not reflect the persisted audio level')
+  assert(await settingsPage.locator('.settings select[aria-label="سرعة ظهور الحوار"]').inputValue() === 'fast', 'settings UI did not reflect the persisted dialogue speed')
+  for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await settingsPage.setViewportSize(viewport)
+    const settingsLayout = await settingsPage.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth > innerWidth + 2,
+      panel: document.querySelector('.settings')?.getBoundingClientRect(),
+      radios: [...document.querySelectorAll('.settings .size-opt')].map(el => el.getBoundingClientRect()),
+    }))
+    assert(!settingsLayout.overflow && settingsLayout.panel && settingsLayout.panel.left >= -1 && settingsLayout.panel.right <= viewport.width + 1,
+      `settings overflow the screen at ${viewport.width}×${viewport.height}`)
+    assert(settingsLayout.radios.every(rect => rect.height >= 44), `text-size touch target is too small at ${viewport.width}×${viewport.height}`)
+  }
+  await settingsPage.setViewportSize({ width: 320, height: 568 })
+  await settingsPage.locator('.settings-services summary').click()
+  const hintUrl = settingsPage.getByRole('textbox', { name: 'رابط التلميحات الذكية (ChatGPT)' })
+  await hintUrl.fill('https://hints.example/hint')
+  await hintUrl.press('Tab')
+  await hintUrl.fill('http://hints.example/hint')
+  await hintUrl.press('Tab')
+  assert(await hintUrl.getAttribute('aria-invalid') === 'true' && await settingsPage.locator('#setting-error-hintEndpoint').isVisible(), 'insecure service URL has no inline validation error')
+  assert(await settingsPage.evaluate(() => JSON.parse(localStorage.getItem('ltt.settings.v1')).hintEndpoint) === 'https://hints.example/hint', 'invalid service URL replaced the previously saved secure endpoint')
+  await hintUrl.fill('https://hints.example/hint?api_key=test-key')
+  await hintUrl.press('Tab')
+  assert(await hintUrl.getAttribute('aria-invalid') === 'true', 'credential-bearing endpoint query was accepted')
+  assert(await settingsPage.evaluate(() => JSON.parse(localStorage.getItem('ltt.settings.v1')).hintEndpoint) === 'https://hints.example/hint', 'credential-bearing endpoint query replaced the saved secure URL')
+  await hintUrl.fill('https://hints.example/hint')
+  await hintUrl.press('Tab')
+  assert(await hintUrl.getAttribute('aria-invalid') === null, 'valid service URL did not clear its validation error')
+  await settingsPage.locator('.settings-reset').click()
+  await settingsPage.getByRole('button', { name: 'لا، خلّيها زي ما هي' }).click()
+  assert(await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && await settingsPage.getByRole('slider', { name: 'صوت المزيكا' }).inputValue() === '0.35', 'cancelling reset changed preferences')
+  await settingsPage.locator('.settings-reset').click()
+  await settingsPage.getByRole('button', { name: 'أيوه، استعد الافتراضيات' }).click()
+  assert(!await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked() && await settingsPage.getByRole('checkbox', { name: 'الصوت المنطوق' }).isChecked(), 'confirmed reset did not restore audio preferences')
+  assert(await settingsPage.getByRole('slider', { name: 'صوت المزيكا' }).inputValue() === '0.7' && await settingsPage.locator('.settings-volume').first().textContent() === '٧٠٪', 'confirmed reset did not refresh the volume input and percentage')
+  assert(await settingsPage.locator('.size-opt[data-size="normal"]').getAttribute('aria-checked') === 'true' && !await settingsPage.getByRole('checkbox', { name: 'تقليل الحركة' }).isChecked() && !await settingsPage.getByRole('checkbox', { name: 'تباين عالي (أوضح في الشمس)' }).isChecked(), 'confirmed reset did not restore accessibility preferences')
+  assert(await hintUrl.inputValue() === 'https://hints.example/hint', 'preference reset unexpectedly changed the optional service URL')
+  assert(await settingsPage.locator('.settings-reset').evaluate(el => document.activeElement === el), 'reset did not return focus to its invoking button')
+  await settingsPage.screenshot({ path: `${out}/settings-updated.png`, fullPage: true })
+  await settingsPage.reload()
+  await settingsPage.locator('.title-menu').waitFor({ state: 'visible', timeout: 60_000 })
+  await openSettings()
+  assert(await settingsPage.getByRole('slider', { name: 'صوت المزيكا' }).inputValue() === '0.7' && !await settingsPage.getByRole('checkbox', { name: 'كتم الصوت' }).isChecked(), 'reset preferences were not saved across reload')
+  await settingsPage.locator('.settings-services summary').click()
+  assert(await settingsPage.getByRole('textbox', { name: 'رابط التلميحات الذكية (ChatGPT)' }).inputValue() === 'https://hints.example/hint', 'reset did not preserve service URL across reload')
+  await settingsContext.close()
+  console.log('smoke: settings controls apply, persist, and remain usable in portrait and landscape')
+
+  if (!process.env.SMOKE_SETTINGS_ONLY) {
+  // ---- 7. Phone layout and touch-friendly 2D navigation ------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
-  const mobile = await open(phone, errors, '?autostart=story')
+  let initialBytes = 0
+  const initialAudio = []
+  let network
+  const mobile = await open(phone, errors, '?autostart=story', async page => {
+    network = await phone.newCDPSession(page)
+    await network.send('Network.enable')
+    network.on('Network.dataReceived', event => { initialBytes += event.encodedDataLength })
+    page.on('request', request => { if (/\.(mp3|ogg|wav)(?:\?|$)/.test(request.url())) initialAudio.push(request.url()) })
+  })
   await mobile.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
+  await mobile.waitForTimeout(2500)
+  console.log(`smoke: phone initial network ${(initialBytes / 1024).toFixed(0)} KiB; audio ${[...new Set(initialAudio)].map(url => new URL(url).pathname).join(', ')}`)
+  assert(new Set(initialAudio).size <= 1, 'initial scene preloads unrelated music or voice clips')
+  await network.detach()
   const mobileNav = await mobile.locator('.inv-mobile-nav').evaluate(el => getComputedStyle(el).display)
   assert(mobileNav === 'grid', 'mobile investigation navigation is not visible')
   assert(await mobile.locator('.inv-mobile-nav button.on').count() === 1, 'the mobile dock does not mark its active page')
@@ -418,12 +849,147 @@ try {
   await mobile.keyboard.press('Escape')
   await openMap(mobile)
   await mobile.screenshot({ path: `${out}/09-phone-map.png` })
+
+  // A compact guide keeps destination + action reachable even when details are folded.
+  await mobile.evaluate(() => window.__ltt.investigation.setTab('scene'))
+  for (const viewport of [
+    { width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 },
+    { width: 568, height: 320 }, { width: 844, height: 390 }, { width: 1024, height: 768 },
+  ]) {
+    console.log(`smoke: mobile viewport ${viewport.width}×${viewport.height}`)
+    await mobile.setViewportSize(viewport)
+    await mobile.locator('.inv-guide-toggle').tap()
+    await mobile.waitForFunction(() => document.querySelector('.inv-guide-toggle')?.getAttribute('aria-expanded') === 'false')
+    const goalAction = mobile.locator('.inv-guide .inv-guide-go').first()
+    assert(await goalAction.isVisible(), `folded guide lost its action at ${viewport.width}×${viewport.height}`)
+    const layout = await mobile.evaluate(() => {
+      const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height } }
+      const guide = box(document.querySelector('.inv-guide'))
+      const stage = box(document.querySelector('.inv-stage'))
+      const buttons = [...document.querySelectorAll('.inv-guide button')].map(box)
+      const location = document.querySelector('.inv-guide-location')
+      const people = [...document.querySelectorAll('.inv-person')].map(box)
+      const pins = [...document.querySelectorAll('.inv-pin')].map(box)
+      return { guide, stage, buttons, location: location?.textContent,
+        overflow: document.documentElement.scrollWidth > innerWidth + 2,
+        pinsCovered: pins.some(p => p.l < guide.r && p.r > guide.l && p.t < guide.b && p.b > guide.t),
+        peopleCoverPins: pins.some(p => people.some(person => p.l < person.r && p.r > person.l && p.t < person.b && p.b > person.t)),
+      }
+    })
+    assert(!layout.overflow && layout.guide.l >= -1 && layout.guide.r <= viewport.width + 1 && layout.guide.b <= layout.stage.b + 1,
+      `guide leaves viewport at ${viewport.width}×${viewport.height}: ${JSON.stringify(layout)}`)
+    assert(layout.buttons.every(b => b.w >= 44 && b.h >= 44), `guide touch target below 44px: ${JSON.stringify(layout)}`)
+    assert(layout.location?.trim().length > 0, `folded guide lost the destination at ${viewport.width}×${viewport.height}`)
+    assert(!layout.pinsCovered, `folded guide covers a scene pin: ${JSON.stringify(layout)}`)
+    assert(!layout.peopleCoverPins, `standees cover a scene pin: ${JSON.stringify(layout)}`)
+    await mobile.locator('.inv-guide-toggle').tap()
+    await mobile.waitForFunction(() => document.querySelector('.inv-guide-toggle')?.getAttribute('aria-expanded') === 'true')
+  }
+  await mobile.setViewportSize({ width: 390, height: 844 })
+
+  // Use an independent, empty in-memory player so earlier smoke interactions cannot leave a recap/modal open.
+  const onboardingContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG' })
+  const onboarding = await open(onboardingContext, errors, '?autostart=story&tutorial=0')
+  await onboarding.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden)
+  const cleanStart = await onboarding.evaluate(() => ({ evidence: window.__ltt.session.state.evidence.size, recapOpen: window.__ltt.recap.open }))
+  assert(cleanStart.evidence === 0 && !cleanStart.recapOpen, `new-player test did not start clean: ${JSON.stringify(cleanStart)}`)
+  const onboardingStart = Date.now()
+  await onboarding.evaluate(() => {
+    const { session, shell, settings } = window.__ltt
+    settings.update({ reducedMotion: true })
+    session.progress.tutorial.completed = false
+    shell.showIntro(session)
+  })
+  await onboarding.locator('.intro-actions .primary').tap()
+  await onboarding.waitForFunction(() => window.__ltt.investigation.currentPlace === 'mahmoud_house')
+  assert(await onboarding.locator('.inv-guide').count() === 1, 'new player has competing objective guides')
+  assert(!await onboarding.evaluate(() => window.__ltt.recap.open), 'a recap unexpectedly covers the fresh-player scene')
+  await onboarding.getByRole('button', { name: 'افحص: الخيط على الباب', exact: true }).tap()
+  await onboarding.waitForFunction(() => window.__ltt.session.state.evidence.has('e_thread_door'))
+  await onboarding.locator('.inv-opening-evidence').waitFor({ state: 'visible' })
+  assert(await onboarding.locator('.inv-opening-evidence').isVisible(), 'first clue has no visible confirmation')
+  await onboarding.locator('.inv-guide-go').filter({ hasText: 'روح' }).first().tap()
+  await onboarding.waitForFunction(() => window.__ltt.investigation.currentPlace === 'zeinab_home')
+  assert(await onboarding.locator('.inv-person').first().isVisible(), 'new player has no reachable witness')
+  await onboarding.locator('.inv-person').first().tap()
+  await onboarding.waitForSelector('.dialogue:not([hidden])')
+  for (let i = 0; i < 10 && await onboarding.locator('.dlg-choice').count() === 0; i++) {
+    await onboarding.locator('.dlg-text-wrap').tap()
+    await onboarding.waitForTimeout(80)
+  }
+  assert(await onboarding.locator('.dlg-choice').count() > 0, 'opening conversation never offers a real choice')
+  const spareKeyChoice = onboarding.locator('.dlg-choice').filter({ hasText: 'محتاج أدخل بيته' }).first()
+  assert(await spareKeyChoice.count() === 1, 'the first conversation does not offer the real spare-key path')
+  await spareKeyChoice.tap()
+  await onboarding.keyboard.press('Escape')
+  await onboarding.waitForFunction(() => document.querySelector('.dialogue')?.hidden)
+  assert(await onboarding.evaluate(() => window.__ltt.session.state.flags.has('has_key')), 'early conversation did not grant the real key')
+  assert(await onboarding.evaluate(() => window.__ltt.session.progress.stats.hints) === 0, 'onboarding forced a paid hint')
+  assert(Date.now() - onboardingStart < 120_000, 'basic new-player actions exceeded the two-minute test window')
+  await onboarding.screenshot({ path: `${out}/10-onboarding.png` })
+  await onboardingContext.close()
+
+  // Tap selection must not be confused with scrolling, and each attempt labels both clues.
+  await mobile.evaluate(() => {
+    const { session } = window.__ltt
+    session.engine.apply(['e_thread_door', 'e_survey_book', 'e_boundary_stone', 'e_microbus_ticket'].map(id => ({ type: 'evidence', id })))
+  })
+  await mobile.locator('.inv-mobile-nav [data-case-file]').tap()
+  await mobile.locator('.cf-tab[data-tab="board"]').tap()
+  const clue = id => mobile.locator(`.pin-card[data-evidence-id="${id}"]`)
+  await clue('e_boundary_stone').scrollIntoViewIfNeeded()
+  const swipeBox = await clue('e_boundary_stone').boundingBox()
+  assert(swipeBox, 'touch-scroll clue is not visible')
+  const touch = await phone.newCDPSession(mobile)
+  const point = { x: swipeBox.x + swipeBox.width / 2, y: swipeBox.y + swipeBox.height / 2 }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  for (let i = 1; i <= 5; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y - i * 12 }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+  assert(await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'a scrolling swipe selected a clue')
+  await clue('e_survey_book').tap()
+  assert(await clue('e_survey_book').getAttribute('aria-pressed') === 'true', 'first tap did not select the clue')
+  assert(await mobile.locator('.tray-slot.filled[data-evidence-id="e_survey_book"]').count() === 1, 'tray lost the selected first clue')
+  await mobile.getByRole('button', { name: 'إلغاء التحديد', exact: true }).tap()
+  assert(await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'cancel left a selected clue')
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.size) === 0, 'cancel unexpectedly tied evidence')
+  await clue('e_survey_book').tap()
+  await clue('e_boundary_stone').tap()
+  await mobile.locator('.board-link-result[data-outcome="new"]').waitFor({ state: 'visible' })
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.has('d_markers')), 'tap pair did not save the deduction')
+  assert(await mobile.locator('.tray-slot.filled').count() === 2, 'result does not retain both selected clues')
+  assert(await mobile.locator('.board-compare').getAttribute('open') === null, 'optional comparison expands and crowds the result by default')
+  await clue('e_boundary_stone').tap()
+  await clue('e_survey_book').tap()
+  await mobile.locator('.board-link-result[data-outcome="known"]').waitFor({ state: 'visible' })
+  await clue('e_thread_door').tap()
+  await clue('e_microbus_ticket').tap()
+  await mobile.locator('.board-link-result[data-outcome="no-link"]').waitFor({ state: 'visible' })
+  assert(await mobile.evaluate(() => window.__ltt.session.state.deductions.size) === 1, 'an unrelated pair fabricated a deduction')
+  await mobile.screenshot({ path: `${out}/11-phone-board-result.png` })
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await mobile.setViewportSize(viewport)
+    const boardLayout = await mobile.evaluate(() => {
+      const page = document.querySelector('.cf-page')
+      const cards = [...document.querySelectorAll('.pin-card')].map(el => el.getBoundingClientRect())
+      return { overflow: page.scrollWidth > page.clientWidth + 2, touch: cards.every(r => r.width >= 44 && r.height >= 44),
+        touchAction: getComputedStyle(document.querySelector('.pin-card')).touchAction,
+        buttons: [...document.querySelectorAll('.tray-actions button')].filter(el => getComputedStyle(el).display !== 'none').every(el => el.getBoundingClientRect().height >= 44) }
+    })
+    assert(!boardLayout.overflow && boardLayout.touch && boardLayout.buttons && boardLayout.touchAction === 'pan-y', `board not touch-friendly after rotation: ${JSON.stringify(boardLayout)}`)
+    await clue('e_survey_book').tap()
+    await mobile.keyboard.press('Escape')
+    assert(await mobile.locator('.casefile').isVisible() && await mobile.locator('.pin-card[aria-pressed="true"]').count() === 0, 'Escape must cancel selection before closing the board')
+  }
+  await mobile.screenshot({ path: `${out}/12-landscape-board.png` })
   await phone.close()
+  }
 
   assert(errors.length === 0, `console errors:\n  ${errors.join('\n  ')}`)
   await browser.close()
   cleanup()
-  console.log(`smoke: OK — screenshots in ${out}/`)
+  const flow = process.env.SMOKE_SETTINGS_ONLY ? 'settings' : process.env.SMOKE_MOBILE_ONLY ? 'mobile' : 'full'
+  console.log(`smoke: OK — ${flow} flow; screenshots in ${out}/`)
 } catch (err) {
-  await fail(err?.message ?? String(err))
+  await fail(err?.stack ?? err?.message ?? String(err))
 }

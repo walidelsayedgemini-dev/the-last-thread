@@ -12,6 +12,8 @@ type SpeechSettings = {
   volume: () => number
   /** When the game is muted, read-aloud stays silent too. */
   muted: () => boolean
+  /** Whether browser read-aloud is enabled independently of the game mute state. */
+  enabled?: () => boolean
   /** Duck the ambience/music while the browser voice is speaking. */
   duck?: (on: boolean) => void
 }
@@ -19,6 +21,7 @@ let speechSettings: SpeechSettings = { volume: () => 1, muted: () => false }
 /** Web Speech sits outside the Web Audio graph, so the game hands it its own volume/mute state. */
 export function configureSpeech(settings: SpeechSettings): void {
   speechSettings = settings
+  if (speechSettings.enabled?.() === false || speechSettings.muted() || speechSettings.volume() <= 0) speech.stop()
 }
 
 export const speech = {
@@ -36,7 +39,7 @@ export const speech = {
   speak(text: string, onEnd?: () => void): void {
     if (!this.supported()) return
     const volume = Math.min(1, Math.max(0, speechSettings.volume()))
-    if (speechSettings.muted() || volume <= 0) { onEnd?.(); return }
+    if (speechSettings.enabled?.() === false || speechSettings.muted() || volume <= 0) { onEnd?.(); return }
     window.speechSynthesis.cancel()
     const u = new SpeechSynthesisUtterance(text.replace(/[«»…]/g, ' '))
     const voices = window.speechSynthesis.getVoices()
@@ -326,19 +329,31 @@ export class RecapView {
 
 // ---- Save chip ------------------------------------------------------------------------------------------------
 export class SaveChip {
-  readonly el = h('div', { class: 'save-chip', hidden: true, role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' })
+  readonly el = h('aside', { class: 'save-chip', hidden: true, role: 'alert', 'aria-live': 'assertive', 'aria-atomic': 'true' })
   private timer = 0
-  flash(status: 'saved' | 'temporary' | 'error' = 'saved'): void {
+  private degraded = false
+  constructor(private readonly onExport?: () => void) {}
+  flash(status: 'saved' | 'degraded' | 'error' = 'saved'): void {
     window.clearTimeout(this.timer)
+    if (status === 'degraded') this.degraded = true
+    if (this.degraded) {
+      this.el.dataset.state = 'degraded'
+      setChildren(this.el,
+        h('span', { class: 'save-chip-warning' }, 'الحفظ المحلي متعذّر. تقدمك مؤقت ومش هيفضل بعد قفل اللعبة؛ صدّر نسخة احتياطية من ملف التحقيق.'),
+        this.onExport && h('button', { class: 'save-chip-export', type: 'button', onclick: this.onExport }, 'صدّر نسخة احتياطية'))
+      this.el.hidden = false
+      this.el.classList.remove('in')
+      void this.el.offsetWidth
+      this.el.classList.add('in')
+      return
+    }
     this.el.dataset.state = status
-    this.el.textContent = status === 'saved' ? '✓ اتحفظ'
-      : status === 'temporary' ? '⚠ حفظ مؤقت — للجلسة بس'
-        : '⚠ تعذّر الحفظ'
+    this.el.textContent = status === 'saved' ? '✓ اتحفظ' : '⚠ تعذّر الحفظ'
     this.el.hidden = false
     this.el.classList.remove('in')
     void this.el.offsetWidth
     this.el.classList.add('in')
-    const duration = status === 'error' ? 5200 : status === 'temporary' ? 3600 : 1800
+    const duration = status === 'error' ? 5200 : 1800
     this.timer = window.setTimeout(() => { this.el.hidden = true }, duration)
   }
 }

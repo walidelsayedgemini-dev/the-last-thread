@@ -955,12 +955,12 @@ export const DIALOGUES: Partial<Record<CharacterId, Dialogue>> = { ...VILLAGER_D
 const salma: Dialogue = {
   character: 'salma', entries: [{ node: 'sa_done', when: { flags: ['case02_solved'] } }, { node: 'sa_first' }],
   nodes: {
-    sa_first: { id: 'sa_first', lines: [{ who: 'salma', text: 'إنت قريب محمود؟ شفت الظرف في إيدك… الورق ده مش جديد.' }], choices: [
+    sa_first: { id: 'sa_first', lines: [{ who: 'salma', text: 'إنت قريب محمود؟ شفت شريط النيجاتيف… الورق اللي اتقصّ من الأرشيف بيرجع يطلع كل ما حد يفتكر إن الحكاية خلصت.' }], choices: [
       { text: 'عاوز أعرف مين لعب في سجل الطريق.', next: 'sa_archive', when: { evidence: ['e02_red_receipt'] } },
       { text: 'معايا بطاقة مخزن ٧.', next: 'sa_key', when: { evidence: ['e02_key_tag'] }, present: 'e02_key_tag', confront: true },
     ] },
-    sa_archive: { id: 'sa_archive', lines: [{ who: 'player', text: 'الإيصال بيقول إن الدفع كمل بعد شوقي.' }, { who: 'salma', text: 'يبقى دور على صفحة الاستعارة. الملف اتسحب باسم مستعار، بس اللي كتبه كان مستعجل.' }], effects: [{ type: 'flag', id: 'salma_trust' }], next: 'sa_done' },
-    sa_key: { id: 'sa_key', lines: [{ who: 'salma', text: 'البطاقة دي من مخزن البلدية، مش من مكتب عقارات. حرف «أ» عليها مش صدفة.' }], effects: [{ type: 'flag', id: 'salma_pressed' }], next: 'sa_done' },
+    sa_archive: { id: 'sa_archive', lines: [{ who: 'player', text: 'الإيصال بيقول إن الدفع كمل بعد شوقي.' }, { who: 'salma', text: 'يبقى دور على صفحة الاستعارة. الملف اتسحب باسم مستعار، بس انحناءة التوقيع دي أقدم من شوقي… شوف مين كان دايمًا واقف وراه.' }], effects: [{ type: 'flag', id: 'salma_trust' }], next: 'sa_done' },
+    sa_key: { id: 'sa_key', lines: [{ who: 'salma', text: 'البطاقة دي من مخزن البلدية، مش من مكتب عقارات. اختصار «أ.س.» والخدش المثلث مش صدفة.' }], effects: [{ type: 'flag', id: 'salma_pressed' }], next: 'sa_done' },
     sa_done: { id: 'sa_done', lines: [{ who: 'salma', text: 'السجل وختمه عندك. متسيبش الورق يرجع يتبدل.' }] },
   },
 }
@@ -989,7 +989,7 @@ const adham: Dialogue = {
     a_cold: { id: 'a_cold', lines: [{ who: 'adham', text: 'محمود خلص قضيته. دي مش نوبتي.' }], next: 'a_first' },
     a_confront: {
       id: 'a_confront',
-      lines: [{ who: 'player', text: 'التسجيل نادى اسمك، والصورة حطتك عند الفانوس. الرسالة دي كانت ليك.' }, { who: 'adham', text: 'إنت جايب خيوط كتير… بس البحر لسه يقدر يبلعها.' }],
+      lines: [{ who: 'player', text: 'التسجيل نادى اسمك، والصورة حطتك عند الفانوس. دبوسك هو نفس العلامة اللي جنب الكتف المقطوع.' }, { who: 'adham', text: 'إنت جايب خيوط كتير… بس البحر لسه يقدر يبلعها.' }],
       effects: [{ type: 'flag', id: 'case02_adham_tied' }, { type: 'flag', id: 'case02_final_confronted' }],
       choices: [
         { text: 'واجهه بصوت التسجيل.', next: 'a_record', present: 'e02_recording', confront: true },
@@ -1003,13 +1003,13 @@ const adham: Dialogue = {
       id: 'a_final',
       lines: [
         { who: 'player', text: 'دفتر اللاسلكي حطّك عند مخزن ٧، والكشف يربط البطاقة بالفلوس. دي مش نوبة… دي سلسلة.' },
-        { who: 'adham', text: 'أنا كنت آخر واحد في السور. ماعرفتش مين فوقي.' },
-        { who: 'player', text: 'بس عرفت إن الدفع كمل بعد شوقي، وإنك فتحت الباب. قدامك فرصة واحدة تقول كل الأسماء.' },
-        { who: 'adham', text: 'خلاص… شوقي بدأ، وفريد غطّى الأرقام، وأنا كنت الباب. خدوا الدفتر، وسيبوا البحر يشهد.' },
+        { who: 'adham', text: 'أنا ماكنتش آخر واحد… أنا كنت ورا العدسة سنة ١٩٩٨. التالت اللي اتشال من الصورة.' },
+        { who: 'player', text: 'والدبوس؟ والدفعات اللي كملت بعد شوقي؟' },
+        { who: 'adham', text: 'أنا علّمت شوقي حركة التوقيع، وبعدها فضلت أفتح له طريق الملفات. فريد كان بيغطّي الخانات، وأنا كنت بقبض نصيبي. خدوا الدفتر كله.' },
       ],
       effects: [{ type: 'flag', id: 'case02_adham_tied' }, { type: 'flag', id: 'case02_final_confronted' }, { type: 'flag', id: 'adham_confronted' }],
     },
-    a_solved: { id: 'a_solved', lines: [{ who: 'adham', text: 'الدفتر عند النيابة. أنا هواجه اللي عملته.' }] },
+    a_solved: { id: 'a_solved', lines: [{ who: 'adham', text: 'الدفتر عند النيابة… والصورة القديمة ما بقتش ناقصة. هواجه اللي عملته.' }] },
   },
 }
 
@@ -1029,7 +1029,7 @@ const nadia: Dialogue = {
 const farid: Dialogue = {
   character: 'farid', entries: [{ node: 'f2_done', when: { evidence: ['e02_stock_manifest'] } }, { node: 'f2_first' }],
   nodes: {
-    f2_first: { id: 'f2_first', lines: [{ who: 'farid', text: 'مخزن ٧ مش مفتوح للزيارات. واللي يفتح درج من غير إذن، بيقفل على نفسه.' }], choices: [
+    f2_first: { id: 'f2_first', lines: [{ who: 'farid', text: 'مخزن ٧ مش مفتوح للزيارات. واللي يفتح درج من غير إذن، بيقفل على نفسه… خصوصاً لو كان فيه ختم من سنة ١٩٩٨.' }], choices: [
       { text: 'بطاقة المفتاح من درج شوقي.', next: 'f2_card', when: { evidence: ['e02_key_tag'] }, present: 'e02_key_tag', confront: true },
       { text: 'الصوت جاب اسم مخزن ٧.', next: 'f2_manifest', when: { evidence: ['e02_radio_log'] }, present: 'e02_radio_log', confront: true },
     ] },

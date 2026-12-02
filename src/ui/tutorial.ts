@@ -2,21 +2,54 @@ import type { Session } from '../game/session'
 import { h } from './dom'
 
 export type TutorialAction = 'inspect' | 'photo' | 'talk' | 'casefile' | 'thread' | 'hint' | 'travel'
-export type TutorialStep = { id: TutorialAction; title: string; body: string; selectors: string[] }
+export type TutorialStage = 'scene' | 'casefile'
+export type TutorialStep = { id: TutorialStage; title: string; body: string; selectors: string[] }
 
-export const TUTORIAL_STEPS: readonly TutorialStep[] = [
-  { id: 'talk', title: 'كلّم الناس', body: 'ابدأ بمهدية: الوشوش اللي في المشهد شايلة نص الحقيقة. دوس عليها واتكلم معاها.', selectors: ['.inv-person', '.inv-stage'] },
-  { id: 'inspect', title: 'بصّ على العلامة', body: 'دوس على دبوس المكان عشان تفحص الأثر وتسمع الحكاية.', selectors: ['.inv-pin.kind-inspect', '.inv-pin', '.inv-stage'] },
-  { id: 'casefile', title: 'افتح ملف القضية', body: 'من زر الملف شوف الأدلة والناس والخطوة الجاية.', selectors: ['.inv-file-btn', '.inv-header'] },
-  { id: 'hint', title: 'خد تلميح لو اتزنقت', body: 'زر التلميح يديك دفعة صغيرة. بس خلي بالك: التلميحات بتخصم من التقدير.', selectors: ['.inv-mobile-nav [data-action="hint"]', '.inv-actions [data-action="hint"]', '.inv-header'] },
-  { id: 'travel', title: 'اتنقّل بالخريطة', body: 'افتح الخريطة، اختار المكان، وبعدها اركب من الموقف عشان تعدّي بين أبيس وإسكندرية.', selectors: ['.inv-nav-btn:nth-child(2)', '.inv-mobile-nav button:nth-child(2)', '.inv-map-card:not(.here)', '.inv-header'] },
-  { id: 'photo', title: 'صوّر اللي يهم', body: 'لما تلاقي حاجة تستاهل، دوس على دبوس الكاميرا وصوّرها.', selectors: ['.inv-pin.kind-photo', '.inv-pin', '.inv-stage'] },
-  { id: 'thread', title: 'اربط الخيوط', body: 'على اللوحة دوس على دليل، وبعده دليل له علاقة بيه. كده الاستنتاج يظهر.', selectors: ['.pin-card:not(.ghost)', '.cf-folder'] },
-]
+export function isSuccessfulHintResult(result: { text: string } | { wait: number } | undefined): boolean {
+  return !!result && 'text' in result && result.text.trim().length > 0
+}
 
-export function nextTutorialStep(current: number, action: TutorialAction): number {
-  if (current >= TUTORIAL_STEPS.length) return current
-  return TUTORIAL_STEPS[current].id === action ? current + 1 : current
+const SCENE_ACTIONS = new Set<TutorialAction>(['inspect', 'photo', 'talk'])
+const CASEFILE_ACTIONS = new Set<TutorialAction>(['casefile', 'thread'])
+const CASEFILE_STEP: TutorialStep = {
+  id: 'casefile',
+  title: 'افتح ملف القضية',
+  body: 'من ملف القضية شوف الأدلة والخطوة الجاية، وتقدر ترجع للمشهد في أي وقت.',
+  selectors: ['.inv-mobile-nav button[data-case-file]', '.inv-actions button[data-case-file]'],
+}
+
+/** Pick a short, place-aware first lesson without prescribing whether to talk or inspect first. */
+export function getTutorialStep(placeId: string | undefined, completed: ReadonlySet<TutorialStage>): TutorialStep | undefined {
+  if (!completed.has('scene')) {
+    if (placeId === 'mahmoud_house') {
+      return {
+        id: 'scene', title: 'ابدأ من المشهد',
+        body: 'إنت في بيت خالك محمود. دوس على أي علامة أو شخص ظاهر؛ مفيش ترتيب لازم، وملف القضية هيلمّلك اللي تجمعه.',
+        selectors: ['.inv-stage .inv-pin', '.inv-stage .inv-person'],
+      }
+    }
+    if (placeId === 'zeinab_home') {
+      return {
+        id: 'scene', title: 'ابدأ من المشهد',
+        body: 'إنت في بيت ستّك مهدية. كلّم أي حد ظاهر أو افحص علامة؛ اختار اللي يلفت نظرك الأول.',
+        selectors: ['.inv-stage .inv-person', '.inv-stage .inv-pin'],
+      }
+    }
+    return {
+      id: 'scene', title: 'ابدأ من المشهد',
+      body: 'جرّب أي علامة أو شخص ظاهر في المشهد؛ مفيش ترتيب لازم عشان تبدأ التحقيق.',
+      selectors: ['.inv-stage .inv-pin', '.inv-stage .inv-person'],
+    }
+  }
+  if (!completed.has('casefile')) return CASEFILE_STEP
+  return undefined
+}
+
+/** Only a completed scene interaction or opening the case file advances onboarding. Hints are optional. */
+export function tutorialStageForAction(action: TutorialAction): TutorialStage | undefined {
+  if (SCENE_ACTIONS.has(action)) return 'scene'
+  if (CASEFILE_ACTIONS.has(action)) return 'casefile'
+  return undefined
 }
 
 type TutorialDeps = { onComplete: (skipped: boolean) => void }
@@ -24,8 +57,9 @@ type TutorialDeps = { onComplete: (skipped: boolean) => void }
 /** A spotlight that never owns pointer events, so the real highlighted control remains clickable. */
 export class Tutorial {
   readonly el = h('div', { class: 'tutorial-layer', hidden: true, 'aria-live': 'polite' })
-  private step = 0
   private running = false
+  private readonly completed = new Set<TutorialStage>()
+  private placeId?: string
   private readonly spotlight = h('div', { class: 'tutorial-spotlight', 'aria-hidden': true })
   private readonly bubble = h('aside', { class: 'tutorial-bubble', role: 'dialog', 'aria-label': 'شرح التحقيق' })
   private readonly title = h('h2')
@@ -39,13 +73,21 @@ export class Tutorial {
     this.el.append(this.spotlight, this.bubble)
     window.addEventListener('resize', () => this.position())
     window.addEventListener('scroll', () => this.position(), { passive: true })
-    // Keep the spotlight out of the way while the case file (or any full-screen panel) is open.
-    new MutationObserver(() => this.position()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] })
+    // Reposition when the investigation scene, case file, or dialogue changes visibility/content.
+    new MutationObserver(() => this.position()).observe(document.body, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'],
+    })
   }
 
   start(session: Session): void {
     if (session.caseId !== 'case01' || session.progress.tutorial.completed) return
-    this.step = 0
+    const view = document.querySelector<HTMLElement>('.investigation:not([hidden])')
+    this.placeId = view?.dataset.place ?? this.placeId
+    if (this.running) {
+      this.render()
+      return
+    }
+    this.completed.clear()
     this.running = true
     this.el.hidden = false
     this.render()
@@ -59,10 +101,10 @@ export class Tutorial {
 
   action(action: TutorialAction): void {
     if (!this.running) return
-    const next = nextTutorialStep(this.step, action)
-    if (next === this.step) return
-    this.step = next
-    if (this.step >= TUTORIAL_STEPS.length) this.finish(false)
+    const stage = tutorialStageForAction(action)
+    if (!stage || this.completed.has(stage)) return
+    this.completed.add(stage)
+    if (!getTutorialStep(this.placeId, this.completed)) this.finish(false)
     else this.render()
   }
 
@@ -74,9 +116,9 @@ export class Tutorial {
   }
 
   private render(): void {
-    const current = TUTORIAL_STEPS[this.step]
+    const current = getTutorialStep(this.placeId, this.completed)
     if (!current) return this.finish(false)
-    this.counter.textContent = `${this.toArabic(this.step + 1)} / ${this.toArabic(TUTORIAL_STEPS.length)}`
+    this.counter.textContent = `${this.toArabic(current.id === 'scene' ? 1 : 2)} / ${this.toArabic(2)}`
     this.title.textContent = current.title
     this.body.textContent = current.body
     this.el.dataset.step = current.id
@@ -87,18 +129,23 @@ export class Tutorial {
     if (!this.running) return
     cancelAnimationFrame(this.raf)
     this.raf = requestAnimationFrame(() => {
+      if (!this.running) return
       const covered = !!document.querySelector('.casefile:not([hidden]), .dialogue:not([hidden])')
       this.el.classList.toggle('behind', covered)
       if (covered) return
-      const current = TUTORIAL_STEPS[this.step]
-      const target = current?.selectors.map(selector => [...document.querySelectorAll<HTMLElement>(selector)].find(el => el.offsetParent !== null)).find(Boolean)
+      const current = getTutorialStep(this.placeId, this.completed)
+      const target = current?.selectors
+        .map(selector => [...document.querySelectorAll<HTMLElement>(selector)].find(el => el.offsetParent !== null))
+        .find(Boolean)
       const r = target?.getBoundingClientRect()
       if (!r || r.width === 0 || r.height === 0) {
+        // Never spotlight the entire stage as a fallback: wait until this lesson's real control exists.
         this.spotlight.style.cssText = ''
-        this.bubble.style.insetInline = 'auto 5vw'
-        this.bubble.style.top = '18vh'
+        this.el.classList.remove('behind')
+        this.el.hidden = true
         return
       }
+      this.el.hidden = false
       const pad = 8
       this.spotlight.style.left = `${Math.max(4, r.left - pad)}px`
       this.spotlight.style.top = `${Math.max(4, r.top - pad)}px`
@@ -106,8 +153,12 @@ export class Tutorial {
       this.spotlight.style.height = `${r.height + pad * 2}px`
       const below = r.bottom + 18
       const above = r.top - 18 - this.bubble.offsetHeight
-      this.bubble.style.top = `${Math.max(12, below + this.bubble.offsetHeight < window.innerHeight - 12 ? below : above)}px`
-      const left = Math.min(Math.max(12, r.left + r.width / 2 - this.bubble.offsetWidth / 2), window.innerWidth - this.bubble.offsetWidth - 12)
+      this.bubble.style.maxHeight = `${Math.max(120, window.innerHeight - 24)}px`
+      this.bubble.style.overflowY = 'auto'
+      const candidateTop = below + this.bubble.offsetHeight < window.innerHeight - 12 ? below : above
+      const top = Math.max(12, Math.min(candidateTop, window.innerHeight - this.bubble.offsetHeight - 12))
+      const left = Math.max(12, Math.min(r.left + r.width / 2 - this.bubble.offsetWidth / 2, window.innerWidth - this.bubble.offsetWidth - 12))
+      this.bubble.style.top = `${top}px`
       this.bubble.style.left = `${left}px`
       this.bubble.style.insetInline = 'auto'
     })

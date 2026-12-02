@@ -60,6 +60,7 @@ const FILE_LIMITS = [
   { label: 'phone art', max: 220 * KB, match: p => /-phone-[A-Za-z0-9_-]{6,}\.(avif|webp|png|jpe?g)$/i.test(p) },
   { label: 'scene/evidence art', max: 460 * KB, match: p => /\.(avif|webp|png|jpe?g)$/i.test(p) && !/-phone-[A-Za-z0-9_-]{6,}\.(avif|webp|png|jpe?g)$/i.test(p) },
   { label: 'voice clip', max: 420 * KB, match: p => /\/audio\/voice\/.+\.(mp3|ogg|wav)$/.test(p) },
+  { label: 'compact music', max: 800 * KB, match: p => /\/audio\/[^/]+-mobile\.ogg$/.test(p) },
   { label: 'music track', max: 1.4 * MB, match: p => /\/audio\/[^/]+\.(mp3|ogg|wav)$/.test(p) },
 ]
 

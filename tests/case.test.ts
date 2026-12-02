@@ -388,7 +388,7 @@ describe('expanded cases', () => {
     expect(engine.currentObjective()?.id).toBe('o02_adham')
     expect(engine.tie('e02_burned_map', 'e02_recording').result).toMatchObject({ ok: true, deduction: 'd02_route' })
     expect(engine.tie('e02_key_tag', 'e02_ledger_page').result).toMatchObject({ ok: true, deduction: 'd02_forgery' })
-    expect(engine.tie('e02_corniche_photo', 'e02_messenger_note').result).toMatchObject({ ok: true, deduction: 'd02_betrayal' })
+    expect(engine.tie('e02_black_envelope', 'e02_corniche_photo').result).toMatchObject({ ok: true, deduction: 'd02_betrayal' })
     expect(engine.tie('e02_key_tag', 'e02_stock_manifest').result).toMatchObject({ ok: true, deduction: 'd02_chain' })
     expect(engine.tie('e02_radio_log', 'e02_stock_manifest').result).toMatchObject({ ok: true, deduction: 'd02_confrontation' })
 

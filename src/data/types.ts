@@ -68,6 +68,8 @@ export type RealEvent = {
   endsAt?: string
   venue?: string
   note?: string
+  /** Source links shown alongside fixtures for verification. */
+  sources?: { label: string; url: string }[]
   /** Weekly recurrence: the event repeats every `weekday` (0 = Sunday) between `from` and `to` (HH:mm). */
   recurring?: { weekday: number; from: string; to: string }
   /** True for placeholder fixtures that must be replaced by the official schedule. */

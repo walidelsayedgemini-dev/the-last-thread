@@ -46,19 +46,25 @@ export class RealMap {
   private loaded = 0
   private failed = 0
   private current: PlaceId = 'zeinab_home'
-  private scope: 'district' | 'all' = 'district'
+  private goal?: PlaceId
+  private scope: 'district' | 'all' = 'all'
   private reportedBad = false
   private readonly styleBtn: HTMLButtonElement
+  private readonly fitBtn: HTMLButtonElement
   private readonly scopeBtn: HTMLButtonElement
+  private fitFrame = 0
+  private fitGeneration = 0
 
   constructor(private readonly d: RealMapDeps) {
     this.canvas = h('div', { class: 'rm-canvas', role: 'application', 'aria-label': 'خريطة حقيقية للإسكندرية وأبيس' })
     this.styleBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleStyle() }, 'قمر صناعي')
-    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'اعرض الكل')
+    this.fitBtn = h('button', { class: 'rm-chip rm-fit', type: 'button', title: 'إعادة ضبط مركز وزوم الخريطة', onclick: () => this.scheduleFit() }, 'رجّعني لمكاني')
+    this.scopeBtn = h('button', { class: 'rm-chip', type: 'button', onclick: () => this.toggleScope() }, 'ركّز على المنطقة')
     this.el = h('div', { class: 'rm' },
       this.canvas,
-      h('div', { class: 'rm-bar' }, this.styleBtn, this.scopeBtn,
+      h('div', { class: 'rm-bar' }, this.styleBtn, this.fitBtn, this.scopeBtn,
         h('a', { class: 'rm-chip rm-gmaps', target: '_blank', rel: 'noopener noreferrer', href: googleMapsUrl(PLACES[this.current]) }, 'افتح في خرائط جوجل ↗')),
+      h('p', { class: 'rm-goal', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, 'الهدف الحالي: لا توجد وجهة محددة.'),
       h('p', { class: 'rm-note' }, 'القلعة والمكتبة والعمود والمحطات أماكن حقيقية بإحداثياتها. بيوت وقهوة عزبة ١٥ متخيَّلة جوه حي أبيس الحقيقي.'))
   }
 
@@ -74,8 +80,16 @@ export class RealMap {
     map.setView([PLACES[this.current].mapPos.lat, PLACES[this.current].mapPos.lng], 14)
     this.setTiles()
     for (const p of PLACE_LIST) {
-      const m = L.marker([p.mapPos.lat, p.mapPos.lng], { icon: this.icon(p, false), keyboard: true, title: p.name, riseOnHover: true })
-      m.bindTooltip(p.short, { permanent: true, direction: 'top', offset: [0, -22], className: `rm-tip${p.realSite ? ' real' : ''}` })
+      const label = this.markerLabel(p)
+      const m = L.marker([p.mapPos.lat, p.mapPos.lng], { icon: this.icon(p, false), keyboard: true, title: label, alt: label, riseOnHover: true })
+      m.bindTooltip(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.short}`, { permanent: true, direction: 'top', offset: [0, -22], className: `rm-tip${p.realSite ? ' real' : ''}` })
+      m.on('add', () => {
+        const element = m.getElement()
+        if (!element) return
+        const currentLabel = this.markerLabel(p)
+        element.setAttribute('aria-label', currentLabel)
+        element.setAttribute('title', currentLabel)
+      })
       m.on('click', () => this.open(p))
       this.markers.set(p.id, m)
     }
@@ -91,21 +105,31 @@ export class RealMap {
   private setTiles(): void {
     if (!this.map) return
     this.tiles?.remove()
+    this.loaded = 0
+    this.failed = 0
+    this.reportedBad = false
     const t = TILES[this.style]
-    this.tiles = L.tileLayer(t.url, { maxZoom: t.max, attribution: t.attr, crossOrigin: true })
-    this.tiles.on('tileload', () => { this.loaded++ })
-    this.tiles.on('tileerror', () => {
+    const layer = L.tileLayer(t.url, { maxZoom: t.max, attribution: t.attr, crossOrigin: true })
+    this.tiles = layer
+    layer.on('tileload', () => { if (this.tiles === layer) this.loaded++ })
+    layer.on('tileerror', () => {
+      if (this.tiles !== layer) return
       this.failed++
       if (this.loaded === 0 && this.failed >= 6 && !this.reportedBad) { this.reportedBad = true; this.d.onUnavailable() }
     })
-    this.tiles.addTo(this.map)
+    layer.addTo(this.map)
+  }
+
+  private markerLabel(p: Place): string {
+    const tags = [p.id === this.goal ? 'الهدف الحالي' : '', p.id === this.current ? 'أنت هنا' : ''].filter(Boolean)
+    return tags.length ? `${tags.join('، ')}: ${p.name}` : p.name
   }
 
   private icon(p: Place, current: boolean): L.DivIcon {
     const remote = p.district !== PLACES[this.current].district
     return L.divIcon({
       className: 'rm-icon-wrap',
-      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
+      html: `<div class="rm-pin${p.realSite ? ' real' : ' fiction'}${current ? ' current' : ''}${p.id === this.goal ? ' goal' : ''}${remote ? ' remote' : ''}${p.district === 'city' ? ' city' : ' abis'}"><span>${MAP_GLYPH[p.id] ?? '●'}</span></div>`,
       iconSize: [34, 34], iconAnchor: [17, 17],
     })
   }
@@ -119,6 +143,7 @@ export class RealMap {
       h('img', { class: 'rm-preview', src: sceneUrl(p.id, this.hour), srcset: sceneSrcSet(p.id, this.hour), sizes: '260px', alt: '' }),
       h('b', null, p.name),
       h('small', null, p.realSite ? 'مكان حقيقي في الإسكندرية' : 'مكان متخيَّل جوه حي أبيس الحقيقي'),
+      p.id === this.goal && h('strong', { class: 'rm-goal-tag' }, 'الهدف الحالي للتحقيق'),
       h('strong', { class: `rm-status${same ? ' available' : ' remote'}` }, p.id === this.current ? 'أنت هنا' : same ? 'متاح في منطقتك' : 'خارج المنطقة الحالية'),
       !same && h('p', { class: 'rm-lock-reason' }, `سبب عدم الإتاحة: الوصول يتطلب الذهاب إلى ${stop.name} واستخدام علامة السفر.`),
       h('p', null, p.description),
@@ -139,14 +164,17 @@ export class RealMap {
   }
 
   private toggleScope(): void {
-    this.scope = this.scope === 'district' ? 'all' : 'district'
-    this.scopeBtn.textContent = this.scope === 'district' ? 'اعرض الكل' : 'ركّز على المنطقة'
-    this.fit()
+    this.scope = this.scope === 'all' ? 'district' : 'all'
+    this.scopeBtn.textContent = this.scope === 'all' ? 'ركّز على المنطقة' : 'اعرض الكل'
+    this.scheduleFit()
   }
 
-  private fit(): void {
+  private fit(): boolean {
     const map = this.map
-    if (!map) return
+    if (!map) return false
+    map.invalidateSize({ pan: false, animate: false })
+    const size = map.getSize()
+    if (size.x <= 0 || size.y <= 0) return false
     const here = PLACES[this.current]
     const pts = PLACE_LIST.filter(p => this.scope === 'all' || p.district === here.district).map(p => [p.mapPos.lat, p.mapPos.lng] as [number, number])
     // Only markers in the current scope live on the map; the other district would sit far off-screen.
@@ -159,6 +187,28 @@ export class RealMap {
     }
     map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: this.scope === 'all' ? 12 : 16, animate: false })
     this.declutter()
+    return true
+  }
+
+  /** Retry while the tab's layout is settling; never fit a zero-sized, hidden Leaflet container. */
+  private scheduleFit(): void {
+    if (this.fitFrame) cancelAnimationFrame(this.fitFrame)
+    const generation = ++this.fitGeneration
+    const retry = (remaining: number) => {
+      this.fitFrame = requestAnimationFrame(() => {
+        this.fitFrame = 0
+        if (generation !== this.fitGeneration) return
+        if (this.fit() || remaining <= 0) return
+        retry(remaining - 1)
+      })
+    }
+    // Allow slower mobile layouts/transitions to regain a measurable size before giving up.
+    retry(120)
+  }
+
+  /** Start a clean tile-layer attempt when the player explicitly retries after fallback. */
+  retryTiles(): void {
+    if (this.map) this.setTiles()
   }
 
   /** Hide permanent labels that would pile on top of a label already shown (current place first). */
@@ -184,20 +234,29 @@ export class RealMap {
     }
   }
 
-  /** Update the player's place and (re)size the map after the element has been attached. */
-  show(current: PlaceId, hour: number): HTMLElement {
+  /** Update the player's place and target, then (re)size the map after attachment. */
+  show(current: PlaceId, hour: number, goal?: PlaceId): HTMLElement {
     this.hour = hour
-    const prevDistrict = PLACES[this.current].district
     this.current = current
-    const map = this.ensure()
-    for (const p of PLACE_LIST) this.markers.get(p.id)?.setIcon(this.icon(p, p.id === current))
+    this.goal = goal
+    this.ensure()
+    for (const p of PLACE_LIST) {
+      const marker = this.markers.get(p.id)
+      if (!marker) continue
+      marker.setIcon(this.icon(p, p.id === current))
+      const label = this.markerLabel(p)
+      marker.options.title = label
+      marker.options.alt = label
+      const element = marker.getElement()
+      element?.setAttribute('aria-label', label)
+      element?.setAttribute('title', label)
+      marker.setTooltipContent(`${p.id === this.goal ? '★ الهدف · ' : ''}${p.short}`)
+    }
+    const goalNote = this.el.querySelector<HTMLElement>('.rm-goal')
+    if (goalNote) goalNote.textContent = goal ? `الهدف الحالي: ${PLACES[goal].name}. العلامة المميّزة ★ تشير إليه.` : 'الهدف الحالي: لا توجد وجهة محددة.'
     const link = this.el.querySelector<HTMLAnchorElement>('.rm-gmaps')
     if (link) link.href = googleMapsUrl(PLACES[current])
-    requestAnimationFrame(() => {
-      map.invalidateSize()
-      if (PLACES[current].district !== prevDistrict || !this.fitted) { this.fit(); this.fitted = true } else this.declutter()
-    })
+    this.scheduleFit()
     return this.el
   }
-  private fitted = false
 }

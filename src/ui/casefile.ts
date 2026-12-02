@@ -2,7 +2,7 @@
  * Case-file overlay (the "investigation folder"): evidence, people, objectives, the red-thread
  * board, real-world calendar and the final accusation. Built with the safe DOM helper.
  */
-import { formatClock, formatDate, formatDateTime, arabicDigits } from '../core/clock'
+import { formatClock, formatDate, formatDateTime, arabicDigits, parseCairoLocal } from '../core/clock'
 import type { CaseLogKind } from '../core/caseState'
 import { PLACES } from '../data/places'
 import type { CharacterId, Deduction, DeductionId, Evidence, EvidenceId, EventKind } from '../data/types'
@@ -12,7 +12,7 @@ import type { EventsDb } from '../services/eventsDb'
 import { evidenceUrl, portraitUrl } from './art'
 import { clueDetail } from './clueDetails'
 import { h, setChildren, svg } from './dom'
-import { CHAPTERS, JOURNAL, SUSPECT_NOTES, TIMELINE } from '../data/story'
+import { storyForCase } from '../data/caseStories'
 import { LIFE_CHOICES, MAHMOUD_LIFE, PATHS, REAL_ALEX, YASSIN_LIFE, dominantPath, pathScores, type PathId } from '../data/life'
 import type { LetterView } from './letterView'
 import { onSwipe, type LensView } from './extras'
@@ -35,7 +35,8 @@ const EVENT_LABEL: Record<EventKind, string> = { match_ittihad: 'مباراة ا
 const ART_NOTE = 'رسوم توضيحية أصلية مكمّلة لسجلّ الدليل النصّي.'
 const CARD_W = 150
 const CARD_H = 164
-type EvidencePair = { a: EvidenceId; b: EvidenceId; deduction?: Deduction }
+type EvidencePair = { a: EvidenceId; b: EvidenceId; deduction?: Deduction; outcome: 'new' | 'additional' | 'known' | 'no-link' | 'unavailable' }
+const TAP_BOARD = '(max-width: 720px), (pointer: coarse)'
 
 export type CaseFileDeps = {
   audio: Audio
@@ -83,10 +84,10 @@ export class CaseFileView {
   private expandedEvidence?: EvidenceId
 
   constructor(private readonly d: CaseFileDeps) {
-    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist' })
+    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist', 'aria-label': 'أقسام ملف القضية' })
     this.tabsHint = h('small', { class: 'cf-tab-scroll-hint', 'aria-hidden': true })
     this.tabsWrap = h('div', { class: 'cf-tabs-wrap' }, this.tabsEl, this.tabsHint)
-    this.pageEl = h('div', { class: 'cf-page' })
+    this.pageEl = h('div', { class: 'cf-page', id: 'cf-panel', role: 'tabpanel', tabindex: 0 })
     this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-label': 'ملف القضية' },
       h('div', { class: 'cf-folder' },
         h('header', { class: 'cf-head' },
@@ -97,6 +98,7 @@ export class CaseFileView {
     )
     window.addEventListener('resize', () => this.updateTabsOverflow(), { passive: true })
     this.tabsEl.addEventListener('scroll', () => this.updateTabsOverflow(), { passive: true })
+    this.tabsEl.addEventListener('keydown', e => this.onTabsKeydown(e as KeyboardEvent))
     onSwipe(this.pageEl, { left: () => this.swipeTab(1), right: () => this.swipeTab(-1), ignore: t => t instanceof Element && !!t.closest('.board, .board-wall, input, textarea, select') })
   }
 
@@ -167,9 +169,7 @@ export class CaseFileView {
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
     if (e.code === 'Escape' && this.tab === 'board' && this.selected) {
-      this.selected = undefined
-      this.setNote('اتلغى تحديد الدليل.', 'info')
-      this.render()
+      this.pick(this.selected)
       return true
     }
     if (e.code === 'KeyJ') {
@@ -191,17 +191,42 @@ export class CaseFileView {
     const next = tabs[tabs.indexOf(this.tab) + dir]
     if (next) { this.d.audio.play('paper'); this.setTab(next) }
   }
-  private setTab(tab: Tab): void {
+  private onTabsKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Tab') return
+    const target = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.cf-tab') : null
+    if (!target) return
+    const tabs = [...this.tabsEl.querySelectorAll<HTMLButtonElement>('.cf-tab')]
+    const index = tabs.indexOf(target)
+    if (index < 0 || tabs.length === 0) return
+    const rtl = getComputedStyle(this.tabsEl).direction === 'rtl'
+    const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight'
+    const backwardKey = rtl ? 'ArrowRight' : 'ArrowLeft'
+    let nextIndex = -1
+    if (e.key === forwardKey) nextIndex = (index + 1) % tabs.length
+    else if (e.key === backwardKey) nextIndex = (index - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') nextIndex = 0
+    else if (e.key === 'End') nextIndex = tabs.length - 1
+    else return
+    e.preventDefault()
+    const next = tabs[nextIndex]
+    const tab = next.dataset.tab as Tab | undefined
+    if (!tab) return
+    if (tab === this.tab) next.focus({ preventScroll: true })
+    else { this.d.audio.play('paper'); this.setTab(tab, true) }
+  }
+  private setTab(tab: Tab, restoreTabFocus = false): void {
     this.tab = tab
     this.render()
+    if (restoreTabFocus) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.focus({ preventScroll: true })
   }
 
   private render(): void {
     const s = this.session
     if (!s) return
     const chapterAt = this.d.story.chapterIndex(s)
+    const story = storyForCase(s.caseId)
     const chapterEl = this.el.querySelector('#cf-chapter')
-    if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${CHAPTERS[chapterAt].title}`
+    if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${story.chapters[chapterAt].title}`
     const unread = this.tab === 'journal' ? 0 : this.d.story.unreadCount(s)
     const mail = this.d.letters.unreadCount(s)
     const tabs = this.d.simple()
@@ -209,10 +234,11 @@ export class CaseFileView {
       : TABS
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'board'
     setChildren(this.tabsEl, tabs.map(([id, label]) =>
-      h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.tab), 'aria-keyshortcuts': id === 'objectives' ? 'J' : undefined, onclick: () => { this.d.audio.play('ui'); this.setTab(id) } },
+      h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, id: `cf-tab-${id}`, 'data-tab': id, role: 'tab', 'aria-controls': 'cf-panel', 'aria-selected': String(id === this.tab), 'aria-keyshortcuts': id === 'objectives' ? 'J' : undefined, onclick: () => { this.d.audio.play('ui'); this.setTab(id, true) } },
         label, id === 'journal' && unread > 0 && h('span', { class: 'cf-tab-badge', 'aria-label': `${arabicDigits(unread)} صفحة جديدة` }, arabicDigits(unread)),
         id === 'letters' && mail > 0 && h('span', { class: 'cf-tab-badge mail', 'aria-label': `${arabicDigits(mail)} جواب جديد` }, arabicDigits(mail)),
         id === 'objectives' && h('kbd', null, 'J'))))
+    this.pageEl.setAttribute('aria-labelledby', `cf-tab-${this.tab}`)
     this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
     this.updateTabsOverflow()
     const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
@@ -457,9 +483,11 @@ export class CaseFileView {
       const count = threadCount.get(e.id) ?? 0
       const relatedTitles = [...(linkedEvidence.get(e.id) ?? [])].map(id => s.engine.evidenceInfo(id).title)
       const freshPulse = this.fresh && (this.fresh.a === e.id || this.fresh.b === e.id)
-      const state = `${this.selected === e.id ? ' selected' : ''}${focus ? (focusIds.has(e.id) ? ' in-focus' : ' dim') : ''}${freshPulse ? ' linked-pulse' : ''}`
-      const card = h('div', { class: `pin-card kind-${e.kind}${state}`, style: { left: `${p.x}px`, top: `${p.y}px`, width: `${CARD_W}px`, height: `${CARD_H}px` }, tabindex: 0, role: 'button', 'aria-pressed': String(this.selected === e.id), 'aria-label': `${e.title}${relatedTitles.length ? `، مرتبط بـ ${relatedTitles.join('، ')}` : count ? `، مربوط بـ ${arabicDigits(count)} خيط` : ''}` },
+      const choice = this.selected === e.id ? 1 : this.lastPair?.a === e.id ? 1 : this.lastPair?.b === e.id ? 2 : undefined
+      const state = `${this.selected === e.id ? ' selected' : ''}${!this.selected && choice ? ' compared' : ''}${focus ? (focusIds.has(e.id) || choice ? ' in-focus' : ' dim') : ''}${freshPulse ? ' linked-pulse' : ''}`
+      const card = h('div', { class: `pin-card kind-${e.kind}${state}`, 'data-evidence-id': e.id, style: { left: `${p.x}px`, top: `${p.y}px`, width: `${CARD_W}px`, height: `${CARD_H}px` }, tabindex: 0, role: 'button', 'aria-pressed': String(this.selected === e.id), 'aria-label': `${e.title}${this.selected === e.id ? '، الدليل الأول، اضغط مرة تانية لإلغاء التحديد' : ''}${relatedTitles.length ? `، مرتبط بـ ${relatedTitles.join('، ')}` : count ? `، مربوط بـ ${arabicDigits(count)} خيط` : ''}` },
         h('i', { class: `pin kind-${e.kind}` }),
+        choice && h('span', { class: 'pin-choice', 'aria-hidden': true }, arabicDigits(choice)),
         count > 0 && h('span', { class: 'pin-count', 'aria-hidden': true, title: 'خيوط مربوطة' }, arabicDigits(count)),
         art ? h('img', { class: 'pin-card-art', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
           : h('span', { class: 'pin-card-art pin-card-placeholder', 'aria-hidden': true }, '▣'),
@@ -491,22 +519,23 @@ export class CaseFileView {
       need.length > 0 && this.stat('خيوط الاتهام', `${arabicDigits(needDone)} / ${arabicDigits(need.length)}`, needDone / need.length, true))
 
     const slot = (title: string, ev: Evidence | undefined, n: string) =>
-      h('div', { class: `tray-slot${ev ? ' filled' : ''}` }, h('small', null, n), h('b', null, ev ? ev.title : title))
+      h('div', { class: `tray-slot${ev ? ' filled' : ''}`, 'data-evidence-id': ev?.id }, h('small', null, n), h('b', null, ev ? ev.title : title))
     const pair = this.lastPair
-    const tray = found.length >= 2 ? h('div', { class: 'board-tray' },
+    const tray = found.length >= 2 ? h('div', { class: `board-tray${selectedEvidence ? ' selecting' : ''}`, role: 'group', 'aria-label': 'الدليلان المختاران للربط' },
       slot('اختار الدليل', selectedEvidence ?? (pair && s.engine.evidenceInfo(pair.a)), 'الدليل الأول'),
       h('span', { class: 'tray-link', 'aria-hidden': true }, selectedEvidence || pair ? '⟿' : '·  ·  ·'),
       slot('بعده الدليل التاني', pair && s.engine.evidenceInfo(pair.b), 'الدليل الثاني'),
       h('div', { class: 'tray-actions' },
-        h('button', { class: 'tray-btn', disabled: !selectedEvidence, onclick: () => { this.selected = undefined; this.note = 'اتلغى تحديد الدليل.'; this.d.audio.play('back'); this.render() } }, 'إلغاء التحديد'),
+        h('button', { class: 'tray-btn', disabled: !selectedEvidence, onclick: () => { if (selId) this.pick(selId) } }, 'إلغاء التحديد'),
         h('button', { class: 'tray-btn board-reorder', onclick: () => { this.pos.clear(); this.d.audio.play('paper'); this.render() } }, 'ترتيب الكروت'))) : undefined
 
     return h('div', { class: 'board-page' },
       h('div', { class: 'board-help' },
         h('p', { 'aria-live': 'polite' }, found.length === 0 ? 'سجل الخيوط هيتكوّن مع كل دليل جديد.'
           : found.length < 2 ? 'اتسجل أول دليل. اجمع دليلًا تانيًا عشان تبدأ الربط.'
-            : selectedEvidence ? `اتحدد «${selectedEvidence.title}». اختار دليل تاني عشان تكمّل الربط.`
-              : 'اختار دليل، وبعده دليل تاني عشان تربطهم بخيط أحمر.')),
+            : selectedEvidence ? `١. اتحدد «${selectedEvidence.title}». ٢. اضغط على الدليل التاني.`
+              : '١. اضغط على دليل. ٢. اضغط على دليل تاني له علاقة بيه.'),
+        found.length >= 2 && h('small', { class: 'board-drag-hint' }, 'السحب لترتيب الكروت بس؛ الربط بالضغط.')),
       progress,
       this.note && h('p', { class: `board-note${this.noteKind ? ` ${this.noteKind}` : ''}`, role: 'status', 'aria-live': 'polite' }, this.note),
       tray,
@@ -517,24 +546,27 @@ export class CaseFileView {
             h('figcaption', null, ART_NOTE)),
           h('p', null, sel.detail)),
       wrap,
-      pair && this.comparePair(s, pair.a, pair.b, pair.deduction),
+      pair && this.comparePair(s, pair),
       h('div', { class: 'board-side' },
         h('h4', null, 'الاستنتاجات'),
         this.deductionList(s, tied),
         this.accuseBlock(s)))
   }
 
-  private comparePair(s: Session, a: EvidenceId, b: EvidenceId, deduction?: Deduction): HTMLElement {
+  private comparePair(s: Session, { a, b, deduction, outcome }: EvidencePair): HTMLElement {
     const clues = [s.engine.evidenceInfo(a), s.engine.evidenceInfo(b)]
     const matchIndex = deduction?.pairs.findIndex(([x, y]) => this.pairKey(x, y) === this.pairKey(a, b)) ?? -1
     const reason = deduction?.pairReasons?.[matchIndex]
+    const label = { new: 'اتربط خيط جديد', additional: 'اتسجل ربط إضافي', known: 'الخيط ده مربوط قبل كده', 'no-link': 'مفيش رابط واضح بين الدليلين', unavailable: 'الربط مش متاح دلوقتي' }[outcome]
     const details = h('details', { class: 'board-compare', open: this.comparisonOpen },
-      h('summary', null, 'قارن الدليلين'),
+      h('summary', null, 'راجع تفاصيل الدليلين'),
       this.clueComparison(s, clues))
     details.addEventListener('toggle', () => { if (details.isConnected) this.comparisonOpen = details.open })
-    return h('section', { class: 'board-link-result' },
+    return h('section', { class: `board-link-result ${deduction ? 'success' : 'fail'}`, tabindex: -1, 'data-outcome': outcome, 'aria-label': 'نتيجة ربط الدليلين' },
+      h('b', { class: 'board-result-label', role: 'status' }, label),
       h('small', null, clues.map(clue => clue.title).join(' + ')),
-      deduction && h('div', { class: 'board-link-explanation', role: 'status' },
+      !deduction && h('p', null, 'المحاولة مش دليل جديد. راجع التفاصيل أو اختار دليل تاني؛ الحل مش هيتكشف تلقائيًا.'),
+      deduction && h('div', { class: 'board-link-explanation' },
         h('b', null, deduction.title),
         reason && h('span', null, h('strong', null, 'وجه الربط '), reason),
         h('span', null, deduction.conclusion)),
@@ -614,7 +646,7 @@ export class CaseFileView {
     let start: { px: number; py: number; x: number; y: number } | undefined
     let moved = false
     card.addEventListener('pointerdown', e => {
-      if (window.matchMedia('(max-width: 720px)').matches) return
+      if (e.button !== 0 || window.matchMedia(TAP_BOARD).matches) return
       const p = this.pos.get(id)!
       start = { px: e.clientX, py: e.clientY, x: p.x, y: p.y }
       moved = false
@@ -636,11 +668,10 @@ export class CaseFileView {
       if (!start) return
       start = undefined
       if (moved) return this.render()
-      this.pick(id)
     }
     card.addEventListener('pointerup', end)
-    card.addEventListener('pointercancel', () => { start = undefined })
-    card.addEventListener('click', () => { if (window.matchMedia('(max-width: 720px)').matches) this.pick(id) })
+    card.addEventListener('pointercancel', () => { start = undefined; moved = true })
+    card.addEventListener('click', () => { if (!moved) this.pick(id); moved = false })
     card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.pick(id) } })
     void lines
   }
@@ -652,7 +683,17 @@ export class CaseFileView {
 
   private pick(id: EvidenceId): void {
     const s = this.session
-    if (!s) return
+    if (!s || !s.engine.has(id)) return
+    const scrollTop = this.pageEl.scrollTop
+    const scrollLeft = this.pageEl.scrollLeft
+    const update = (result = false) => {
+      this.render()
+      this.pageEl.scrollTop = scrollTop
+      this.pageEl.scrollLeft = scrollLeft
+      const focus = result ? this.pageEl.querySelector<HTMLElement>('.board-link-result') : this.pageEl.querySelector<HTMLElement>(`[data-evidence-id="${id}"].pin-card`)
+      focus?.focus({ preventScroll: true })
+      if (result && window.matchMedia(TAP_BOARD).matches) focus?.scrollIntoView({ block: 'nearest' })
+    }
     this.d.audio.play('ui')
     this.setNote('')
     this.lastPair = undefined
@@ -663,25 +704,28 @@ export class CaseFileView {
       const title = s.engine.evidenceInfo(id)?.title ?? 'الدليل'
       this.selected = this.selected === id ? undefined : id
       this.setNote(this.selected ? `اتحدد «${title}». اختار دليل تاني عشان تكمّل الربط.` : 'اتلغى تحديد الدليل.', 'info')
-      return this.render()
+      return update()
     }
     const a = this.selected
     this.selected = undefined
     const key = this.pairKey(a, id)
-    const pair: EvidencePair = { a, b: id }
+    const pair: EvidencePair = { a, b: id, outcome: 'no-link' }
     this.lastPair = pair
-    this.comparisonOpen = true
     const r = s.tie(a, id)
     if (r.ok) {
       const dd = s.engine.file.deductions.find(x => x.id === r.deduction)!
       pair.deduction = dd
+      pair.outcome = r.fresh ? 'new' : r.pairFresh ? 'additional' : 'known'
       if (r.pairFresh) {
         this.d.audio.play('thread')
         this.fresh = { a, b: id, id: dd.id }
         if (r.fresh) this.focusDeduction = undefined
         window.clearTimeout(this.freshTimer)
-        this.freshTimer = window.setTimeout(() => { this.fresh = undefined; this.refresh() }, 2200)
-        if (!r.fresh) this.setNote('اتسجل ربط إضافي للاستنتاج ده.', 'success')
+        this.freshTimer = window.setTimeout(() => {
+          this.fresh = undefined
+          this.pageEl.querySelectorAll('.linked-pulse, .deduction-card.fresh').forEach(el => el.classList.remove('linked-pulse', 'fresh'))
+        }, 2200)
+        this.setNote(r.fresh ? `اتربط خيط جديد: ${dd.title}.` : 'اتسجل ربط إضافي للاستنتاج ده.', 'success')
       } else this.setNote('الدليلان دول مربوطين قبل كده.', 'info')
     } else {
       this.flash = { a, b: id }
@@ -690,12 +734,9 @@ export class CaseFileView {
         const again = this.tried.has(key)
         this.tried.add(key)
         this.setNote(again ? '✖ جرّبت الدليلين دول قبل كده: مفيش علاقة واضحة بينهم… لسه.' : '✖ مفيش علاقة واضحة بين الدليلين دول… لسه.', 'fail')
-      } else this.setNote('اختار دليلين مختلفين.', 'fail')
+      } else { pair.outcome = 'unavailable'; this.setNote('اختار دليلين مختلفين وموجودين في الملف.', 'fail') }
     }
-    this.render()
-    if (window.matchMedia('(max-width: 720px)').matches) {
-      this.pageEl.querySelector('.board-link-result')?.scrollIntoView({ block: 'nearest' })
-    }
+    update(true)
   }
 
   private accuseBlock(s: Session): HTMLElement {
@@ -791,8 +832,9 @@ export class CaseFileView {
 
   private journal(s: Session): HTMLElement {
     const at = this.d.story.chapterIndex(s)
+    const story = storyForCase(s.caseId)
     const unlocked = new Set(this.d.story.unlocked(s).map(entry => entry.id))
-    const fresh = new Set(JOURNAL.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
+    const fresh = new Set(story.journal.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
     this.d.story.markRead(s)
     const knownCharacters = s.knownCharacters()
     const activity = this.caseActivity(s)
@@ -840,12 +882,12 @@ export class CaseFileView {
       activityRows.length ? h('ol', { class: 'case-activity-list' }, activityRows)
         : h('p', { class: 'cf-empty' }, activity.length ? 'مفيش أنشطة في التصنيف ده لسه.' : 'سجل القضية هيظهر هنا لما تقابل أشخاص أو تكتشف أدلة واستنتاجات.'))
     let page = 0
-    const rail = h('ol', { class: 'chapter-rail', 'aria-label': 'فصول القضية' }, CHAPTERS.map((chapter, i) =>
+    const rail = h('ol', { class: 'chapter-rail', 'aria-label': 'فصول القضية' }, story.chapters.map((chapter, i) =>
       h('li', { class: i < at ? 'done' : i === at ? 'now' : 'locked', 'aria-current': i === at ? 'step' : undefined },
         h('span', { class: 'rail-dot', 'aria-hidden': true }, i < at ? '✔' : arabicDigits(i + 1)),
         h('b', null, i <= at ? chapter.title : 'فصل لسه ما اتفتحش'))))
-    const sections = CHAPTERS.slice(0, at + 1).map((chapter, i) => {
-      const entries = JOURNAL.filter(entry => entry.chapter === chapter.id && unlocked.has(entry.id))
+    const sections = story.chapters.slice(0, at + 1).map((chapter, i) => {
+      const entries = story.journal.filter(entry => entry.chapter === chapter.id && unlocked.has(entry.id))
       return h('section', { class: 'journal-chapter' },
         h('header', null, h('small', null, `الفصل ${arabicDigits(i + 1)}`), h('h3', null, chapter.title), h('p', null, chapter.kicker)),
         entries.length
@@ -855,7 +897,7 @@ export class CaseFileView {
             h('p', null, s.fill(entry.text))))
           : h('p', { class: 'cf-empty' }, 'لسه ما كتبتش حاجة في الفصل ده… كمّل التحقيق.'))
     }).reverse()
-    const total = JOURNAL.length
+    const total = story.journal.length
     return h('div', { class: 'journal-page-wrap' }, activityLog, h('div', { class: 'journal' },
       h('aside', { class: 'journal-side' },
         h('div', { class: 'journal-cover' }, h('small', null, 'دفتر خاص'), h('b', null, `يوميات ${s.profile.avatar.name}`),
@@ -890,7 +932,7 @@ export class CaseFileView {
       s.engine.file.suspects.map(x => {
         const art = x.id === 'unknown' ? undefined : CHARACTER_ART[x.id]
         const [name, role] = x.label.split(' – ')
-        const notes = SUSPECT_NOTES.filter(n => n.suspect === x.id && s.engine.matches(n.when))
+        const notes = storyForCase(s.caseId).suspectNotes.filter(n => n.suspect === x.id && s.engine.matches(n.when))
         const current = level(x.id)
         return h('article', { class: `suspect-file lvl-${current}` },
           h('div', { class: 'suspect-photo' }, art ? h('img', { src: art.src, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : h('span', { 'aria-hidden': true }, '؟')),
@@ -905,10 +947,11 @@ export class CaseFileView {
   }
 
   private timeline(s: Session): HTMLElement {
-    const known = TIMELINE.filter(item => s.engine.matches(item.when)).length
+    const timeline = storyForCase(s.caseId).timeline
+    const known = timeline.filter(item => s.engine.matches(item.when)).length
     return h('div', { class: 'timeline' },
-      h('p', { class: 'org-hint' }, `${arabicDigits(known)} من ${arabicDigits(TIMELINE.length)} لحظة اتكشفت. كل دليل جديد بيملّي فجوة في الليلة دي.`),
-      h('ol', null, TIMELINE.map(item => s.engine.matches(item.when)
+      h('p', { class: 'org-hint' }, `${arabicDigits(known)} من ${arabicDigits(timeline.length)} لحظة اتكشفت. كل دليل جديد بيملّي فجوة في الليلة دي.`),
+      h('ol', null, timeline.map(item => s.engine.matches(item.when)
         ? h('li', { class: 'tl-item known' }, h('time', null, item.time), h('div', null, h('b', null, item.title), h('p', null, item.text)))
         : h('li', { class: 'tl-item gap' }, h('time', null, '؟'), h('div', null, h('b', null, 'لحظة لسه ناقصة'), h('p', null, 'دليل لسه ما اتجمعش.'))))))
   }
@@ -1014,6 +1057,7 @@ export class CaseFileView {
   private calendar(s: Session): HTMLElement {
     const now = s.clock.stamp
     const upcoming = this.d.events.upcoming(now, 8)
+    const publishedAt = this.d.events.dataPublishedAt
     return h('div', { class: 'cf-list' },
       h('article', { class: 'cal-now' },
         h('h3', null, s.mode === 'realistic' ? 'الوضع الواقعي' : 'وضع القصة'),
@@ -1024,7 +1068,10 @@ export class CaseFileView {
       upcoming.length ? upcoming.map(o => h('article', { class: 'cal-ev' },
         h('b', null, o.event.title), h('small', null, ` • ${EVENT_LABEL[o.event.kind]}`),
         h('p', null, `${formatDate(o.start)} – ${formatClock((o.start % 86_400_000) / 3_600_000)}${o.event.venue ? ` • ${o.event.venue}` : ''}`),
+        o.event.note && h('p', null, o.event.note),
+        o.event.sources?.length ? h('div', { class: 'cal-sources', 'aria-label': 'مصادر الحدث' }, o.event.sources.map(source =>
+          h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer' }, source.label))) : undefined,
         o.event.provisional && h('p', { class: 'warn' }, '⚠ موعد مؤقت للتجربة'))) : h('p', { class: 'cf-empty' }, 'مفيش أحداث مسجّلة.'),
-      h('p', { class: 'cf-foot' }, `قاعدة الأحداث: ${arabicDigits(this.d.events.size)} سجل • إصدار ${arabicDigits(this.d.events.docVersion)}`))
+      h('p', { class: 'cf-foot' }, `${publishedAt ? `آخر تحديث للمواعيد: ${formatDate(parseCairoLocal(publishedAt))}` : 'آخر تحديث للمواعيد غير متاح'} • قاعدة الأحداث: ${arabicDigits(this.d.events.size)} سجل • إصدار ${arabicDigits(this.d.events.docVersion)}`))
   }
 }

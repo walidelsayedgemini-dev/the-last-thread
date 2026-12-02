@@ -76,6 +76,10 @@
 #ui .save-chip[data-state='saved'] { color: #c9f4db; background: #0b1c14ef; border-color: #65c49bcc; }
 #ui .save-chip[data-state='temporary'] { color: #fff0bf; background: #261d09f2; border-color: #e8b94d; }
 #ui .save-chip[data-state='error'] { color: #ffe1e2; background: #2b0e12f5; border-color: #ef7078; }
+#ui .save-chip[data-state='degraded'] { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: #fff0bf; background: #261d09f7; border: 2px solid #e8b94d; box-shadow: 0 4px 24px #000b; pointer-events: auto !important; }
+#ui .save-chip[data-state='degraded'] .save-chip-export { min-height: 44px; padding: 8px 14px; color: #1b1305; background: #f4cb65; border: 1px solid #ffe09a; border-radius: 6px; font: inherit; font-weight: 900; cursor: pointer; }
+#ui .save-chip[data-state='degraded'] .save-chip-export:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+#ui .save-chip.in[data-state='degraded'] { animation: none; opacity: 1; transform: none; }
 #ui .save-chip.in[data-state='temporary'] { animation-duration: 3.6s; }
 #ui .save-chip.in[data-state='error'] { animation-duration: 5.2s; }
 
@@ -143,6 +147,13 @@ body.reduced-motion .travel-map * { animation: none !important; transition: none
   #ui .inv-map-head h2 { font-size: 1.35rem; }
   #ui .inv-map-legend { gap: 6px 10px; font-size: .76rem; }
   #ui .inv-map-remote-list { grid-template-columns: 1fr; }
+  #ui > .casefile .cf-close { width: 44px; min-width: 44px; height: 44px; }
+  #ui > .casefile .cf-tab { min-height: 44px; padding-inline: 12px; }
+  #ui > .casefile .cf-evidence-filter { min-height: 44px; }
+  #ui > .casefile .board-single-hint button,
+  #ui > .casefile .board-review-link,
+  #ui > .casefile .board-empty-action { min-height: 44px; }
+  #ui > .casefile .cf-page { overscroll-behavior: contain; }
   #ui > .casefile .case-activity { padding: 10px; }
   #ui > .casefile .case-activity-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #ui > .casefile .case-activity-filter { width: 100%; }

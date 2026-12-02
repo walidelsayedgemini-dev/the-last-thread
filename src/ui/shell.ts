@@ -4,9 +4,11 @@
  */
 import { arabicDigits } from '../core/clock'
 import { CASE_01 } from '../data/case01'
+import { getCase } from '../data/cases'
 import { CHARACTERS } from '../data/characters'
 import { endingConsequences, endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
+import { voicePath } from '../data/voice'
 import type { GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Settings, SettingsStore } from '../engine/save'
@@ -15,6 +17,7 @@ import type { Session } from '../game/session'
 import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
 import { h, setChildren, svg } from './dom'
+import { createSettingsPage } from './settingsPage'
 import { CHARACTER_ART, SCENE_ART } from './visualAssets'
 
 export type ScreenId = 'boot' | 'title' | 'profiles' | 'create' | 'mode' | 'intro' | 'pause' | 'settings' | 'achievements' | 'ending' | 'none'
@@ -339,6 +342,7 @@ export class Shell {
     const st = session.progress.stats
     const found = session.state.evidence.size
     const next = session.nextCaseId()
+    const nextFile = next ? getCase(next) : undefined
     const stars = h('div', { class: 'stars', 'aria-label': `${report.stars} من ٥ نجوم` },
       [1, 2, 3, 4, 5].map(i => h('span', { class: i <= report.stars ? 'on' : '', style: { '--d': `${i * 0.12}s` } }, '★')))
     const missedCount = report.missed.length
@@ -365,7 +369,9 @@ export class Shell {
       h('small', { class: 'ending-case' }, `القضية ${file.number}`),
       h('h2', null, file.title),
       endingArt && h('div', { class: 'ending-visual' }, h('img', { src: endingArt, alt: '', loading: 'eager', decoding: 'async' })),
-      h('div', { class: 'epilogue' }, h('small', null, 'خاتمة على مقاس الخيط'), epilogue.map(l => h('p', { class: 'end-line' }, session.fill(l)))),
+      h('div', { class: 'epilogue' }, h('small', null, 'خاتمة على مقاس الخيط'),
+        file.id === 'case03' && h('button', { class: 'btn ghost end-voice', type: 'button', onclick: () => this.s.audio.playVoice(voicePath(file.id, 'ending', 0) ?? null) }, 'اسمع الخاتمة'),
+        epilogue.map(l => h('p', { class: 'end-line' }, session.fill(l)))),
       h('div', { class: 'grade-card' },
         h('div', { class: 'grade-head' }, h('small', null, 'تقديرك'), h('b', { class: 'grade-word' }, report.grade), stars),
         h('ul', { class: 'breakdown' }, report.breakdown.map(b =>
@@ -387,7 +393,7 @@ export class Shell {
         h('button', { class: 'btn ghost', onclick: () => this.act.resume() }, 'ارجع للتحقيق'),
         h('button', { class: `btn${next ? '' : ' primary'}`, onclick: () => this.act.quit() }, 'القائمة الرئيسية'),
         h('button', { class: 'btn ghost', onclick: () => this.act.replayCase() }, session.isReplay ? 'ابدأ جولة تانية' : 'أعد القضية من البداية'),
-        next && !session.isReplay && h('button', { class: 'btn primary', onclick: () => this.act.nextCase() }, 'ابدأ القضية التانية'))))
+        nextFile && !session.isReplay && h('button', { class: 'btn primary', 'aria-label': `ابدأ القضية ${nextFile.number}: ${nextFile.title}`, onclick: () => this.act.nextCase() }, `ابدأ القضية ${nextFile.number}`))))
   }
 
   private pause(): HTMLElement {
@@ -405,41 +411,13 @@ export class Shell {
   }
 
   private settingsPage(): HTMLElement {
-    const d = this.s.settings.data
-    const slider = (label: string, key: 'musicVolume' | 'ambientVolume' | 'sfxVolume' | 'voiceVolume', min: number, max: number, step: number) =>
-      h('label', { class: 'set' }, label, h('input', { type: 'range', min, max, step, value: d[key], oninput: (e: Event) => this.act.settings({ [key]: Number((e.target as HTMLInputElement).value) }) }))
-    const sizes: [Settings['textSize'], string][] = [['normal', 'عادي'], ['large', 'كبير'], ['xlarge', 'كبير جدًا']]
-    const textSize = h('div', { class: 'set size-set', role: 'radiogroup', 'aria-label': 'حجم الخط' },
-      h('span', null, 'حجم الخط'),
-      h('div', { class: 'size-options' }, sizes.map(([id, label]) =>
-        h('button', { class: `size-opt${d.textSize === id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(d.textSize === id), 'data-size': id,
-          onclick: () => { this.act.settings({ textSize: id }); this.go('settings', this.back) } }, h('b', null, 'أ'), label))))
-    const dialogueSpeeds: [Settings['dialogueSpeed'], string][] = [['slow', 'هادية'], ['normal', 'عادية'], ['fast', 'سريعة'], ['instant', 'فورية']]
-    const speedSelect = h('select', { 'aria-label': 'سرعة ظهور الحوار', onchange: (e: Event) => this.act.settings({ dialogueSpeed: (e.target as HTMLSelectElement).value as Settings['dialogueSpeed'] }) },
-      dialogueSpeeds.map(([id, label]) => h('option', { value: id }, label)))
-    speedSelect.value = d.dialogueSpeed
-    const dialogueSpeed = h('label', { class: 'set dialogue-speed-set' }, 'سرعة ظهور النص', speedSelect, h('small', null, 'مستقلة عن خيار تقليل الحركة.'))
-    const check = (label: string, key: 'muted' | 'voiceEnabled' | 'reducedMotion' | 'clearFont' | 'simpleMode' | 'highContrast' | 'crashReportsEnabled') =>
-      h('label', { class: 'set row' }, h('input', { type: 'checkbox', checked: d[key], onchange: (e: Event) => this.act.settings({ [key]: (e.target as HTMLInputElement).checked }) }), label)
-    const url = (label: string, key: 'hintEndpoint' | 'eventsUrl', ph: string) =>
-      h('label', { class: 'set' }, label, h('input', { type: 'url', dir: 'ltr', placeholder: ph, value: d[key], onchange: (e: Event) => this.act.settings({ [key]: (e.target as HTMLInputElement).value }) }))
-    return h('section', { class: 'page settings' },
-      h('h2', null, 'الإعدادات'),
-      h('div', { class: 'grid' },
-        slider('صوت المزيكا', 'musicVolume', 0, 1, 0.05), slider('صوت الأجواء', 'ambientVolume', 0, 1, 0.05),
-        slider('صوت المؤثرات', 'sfxVolume', 0, 1, 0.05), slider('صوت الحوار', 'voiceVolume', 0, 1, 0.05),
-        check('الصوت المنطوق', 'voiceEnabled'), check('كتم الصوت', 'muted'), check('تقليل الحركة', 'reducedMotion'),
-        check('خط واضح للعناوين (أسهل في القراءة)', 'clearFont'), check('وضع مبسّط لكل الأعمار (تبويبات أقل وأزرار أكبر)', 'simpleMode'),
-        check('تباين عالي (أوضح في الشمس)', 'highContrast'), check('مشاركة تقارير الأعطال (اختياري)', 'crashReportsEnabled'),
-        textSize, dialogueSpeed),
-      h('div', { class: 'settings-tutorial' },
-        h('b', null, 'شرح البداية'), h('p', { class: 'note' }, 'عايز تفتكر خطوات التحقيق؟ شغّل العلامات الإرشادية تاني.'),
-        h('button', { class: 'btn ghost', onclick: this.act.replayTutorial }, 'اعرض الشرح تاني')),
-      h('details', null, h('summary', null, 'الخدمات المتقدمة (اختياري)'),
-        h('p', { class: 'note' }, 'روابط اختيارية. من غيرها تفضل القصة والتلميحات المحلية شغّالة أوفلاين.'),
-        url('رابط التلميحات الذكية (ChatGPT)', 'hintEndpoint', 'https://your-proxy.example/hint'),
-        url('رابط قاعدة الأحداث الواقعية', 'eventsUrl', 'https://your-host.example/events.json')),
-      h('button', { class: 'btn ghost back', onclick: () => this.go(this.back ?? 'title') }, 'رجوع'))
+    return createSettingsPage({
+      data: () => this.s.settings.data,
+      update: patch => this.act.settings(patch),
+      back: () => this.go(this.back ?? 'title'),
+      tutorial: this.act.replayTutorial,
+      testSound: () => this.s.audio.play('ui'),
+    })
   }
 
   private achievements(): HTMLElement {
