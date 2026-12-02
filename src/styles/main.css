@@ -1,4 +1,5 @@
-@font-face { font-family: 'Cairo'; src: url('/fonts/Cairo-Variable.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
+/* Cairo keeps every glyph and weight; only the unused slant axis is fixed at its default. */
+@font-face { font-family: 'Cairo'; src: url('/fonts/Cairo-Upright-wght.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
 @font-face { font-family: 'Reem Kufi'; src: url('/fonts/ReemKufi-Variable.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
 
 :root {

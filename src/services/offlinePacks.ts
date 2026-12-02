@@ -79,7 +79,7 @@ export function buildOfflinePackAssets(caseId: string, options: AssetOptions = {
   add(asset('index.html'))
   add(asset('manifest.webmanifest'))
   add(asset('favicon.svg'))
-  add(asset('fonts/Cairo-Variable.woff2'))
+  add(asset('fonts/Cairo-Upright-wght.woff2'))
   add(asset('fonts/ReemKufi-Variable.woff2'))
   add(asset('data/events.json'))
   add(asset('icons/icon-192.png'))
