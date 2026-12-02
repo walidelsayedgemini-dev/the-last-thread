@@ -17,6 +17,17 @@
 .page.title .title-resume-card.is-primary:hover {
   box-shadow: inset 0 1px #ffffff18, 0 12px 30px #0009;
 }
+.page.title .title-resume-card.is-atlas {
+  min-height: 116px;
+}
+.page.title .title-resume-card.is-atlas .title-resume-detail {
+  color: #b8d1cf;
+  max-width: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
 .page.title .title-season-thumb {
   image-rendering: auto;
 }
@@ -36,6 +47,9 @@
   }
   .page.title .title-menu-primary {
     gap: 10px;
+  }
+  .page.title .title-resume-card.is-atlas {
+    min-height: 112px;
   }
 }
 

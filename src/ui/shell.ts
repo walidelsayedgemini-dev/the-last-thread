@@ -191,8 +191,10 @@ export class Shell {
           : `من ${resume.locationLabel}`),
         resume.source === 'story' && resume.lastDiscovery && h('span', { class: 'title-resume-detail' }, `آخر خيط: ${resume.lastDiscovery}`),
         resume.source === 'story' && resume.goal && h('span', { class: 'title-resume-detail' }, `الخطوة الجاية: ${resume.goal}`),
-        resume.source === 'atlas' && resume.lastClue && h('span', { class: 'title-resume-detail' }, `آخر أثر: ${resume.lastClue}`),
-        resume.source === 'atlas' && !resume.lastClue && h('span', { class: 'title-resume-detail' }, `${arabicDigits(resume.solved)} أثر مثبت · ${arabicDigits(resume.visited)} مشهد مفتوح`)),
+        resume.source === 'atlas' && h('span', { class: 'title-resume-detail' },
+          `آخر حاجة لاحظتها: ${resume.lastObservation ?? resume.lastClue ?? 'لسه مفيش ملاحظة متسجلة — افحص مشهد متاح.'}`),
+        resume.source === 'atlas' && h('span', { class: 'title-resume-detail' },
+          `السؤال اللي لسه مفتوح: ${resume.openQuestion ?? (resume.solved ? 'مفيش سؤال مفتوح دلوقتي — اختار مشهد تاني.' : 'لسه مفيش سؤال — افحص الملاحظة الأول.')}`)),
       h('span', { class: 'title-resume-arrow', 'aria-hidden': true }, '←'))
     const secondary = h('div', { class: 'title-secondary' },
       h('h3', null, 'ملفات وأرشيف'),
