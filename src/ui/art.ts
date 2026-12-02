@@ -11,6 +11,7 @@ const PHONE = import.meta.glob('../assets/scenes/phone/*.webp', { eager: true, q
 const PHONE_DAY = import.meta.glob('../assets/scenes/phone/day/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const PORTRAITS = import.meta.glob('../assets/portraits/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const TITLE = import.meta.glob('../assets/title-bg.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+const TITLE_PHONE = import.meta.glob('../assets/title-phone.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const EVIDENCE = import.meta.glob('../assets/evidence/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const CINEMATICS = import.meta.glob('../assets/cinematics/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 
@@ -69,8 +70,8 @@ export function sceneSrcSet(placeId: string, hour = 21): string {
   return phone ? `${phone} 960w, ${full} 1600w` : full
 }
 
-export function titleArt(): string | undefined {
-  return Object.values(TITLE)[0]
+export function titleArt(variant: 'desktop' | 'phone' = 'desktop'): string | undefined {
+  return Object.values(variant === 'phone' ? TITLE_PHONE : TITLE)[0]
 }
 
 /** Close-up evidence art; absent IDs intentionally return undefined for future case streams. */

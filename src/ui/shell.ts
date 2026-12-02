@@ -17,6 +17,7 @@ import type { TitleResume } from '../game/menuResume'
 import type { Session } from '../game/session'
 import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
 import '../styles/entry-refine.css'
+import '../styles/title-shell.css'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
 import { h, setChildren, svg } from './dom'
 import { createSettingsPage } from './settingsPage'
@@ -52,7 +53,7 @@ export type ShellActions = {
 }
 
 const ACCENTS = ['#b3121f', '#d9a441', '#3b7ea1', '#5b8c5a', '#8a5aa8', '#e2e2e2']
-const ATLAS_SEASON_PLATE = new URL('../atlas/art/ch01.webp', import.meta.url).href
+const ATLAS_SEASON_THUMB = new URL('../atlas/art/ch01-thumb.webp', import.meta.url).href
 
 export class Shell {
   readonly el: HTMLElement
@@ -149,22 +150,32 @@ export class Shell {
         h('span', { class: 'title-action-number', 'aria-hidden': true }, number),
         h('span', { class: 'title-action-copy' }, h('b', null, label), h('small', null, hint)),
         h('span', { class: 'title-action-arrow', 'aria-hidden': true }, '←'))
+    const mediaQuery = typeof window.matchMedia === 'function'
+    const compactViewport = mediaQuery && window.matchMedia('(max-width: 760px)').matches
+    const reducedMotion = this.s.settings.data.reducedMotion || (mediaQuery && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const saveData = Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData)
+    const useSlideshow = !compactViewport && !reducedMotion && !saveData
     const slideSources = (['qaitbay', 'bibliotheca', 'corniche', 'canal_bridge'] as const)
       .map(id => SCENE_ART[id]?.mobileSrc ?? SCENE_ART[id]?.src ?? '')
-    const slides = slideSources.map((src, i) => h('img', {
-      class: 'title-slide', style: { animationDelay: `${i * 7}s` },
-      ...(i === 0 ? { src } : { 'data-src': src }),
-      loading: i === 0 ? 'eager' : 'lazy', alt: '', decoding: 'async', draggable: 'false',
-    }))
-    // Load later carousel photographs shortly before their first visible transition.
-    slides.slice(1).forEach((image, i) => window.setTimeout(() => {
+    const slides = useSlideshow
+      ? slideSources.map((src, i) => h('img', {
+        class: 'title-slide', style: { animationDelay: `${i * 7}s` },
+        ...(i === 0 ? { src, fetchpriority: 'high' } : { 'data-src': src }),
+        loading: i === 0 ? 'eager' : 'lazy', alt: '', decoding: 'async', draggable: 'false',
+      }))
+      : [h('img', {
+        class: 'title-bg title-still', src: titleArt(compactViewport || saveData ? 'phone' : 'desktop') ?? '',
+        loading: 'eager', fetchpriority: 'high', alt: '', decoding: 'async', draggable: 'false',
+      })]
+    // Load each deferred slide shortly before its first visible transition, never during startup.
+    if (useSlideshow) slides.slice(1).forEach((image, i) => window.setTimeout(() => {
       if (this.screen !== 'title' || !image.isConnected || image.hasAttribute('src') || !image.dataset.src) return
       image.src = image.dataset.src
       delete image.dataset.src
-    }, 3500 + i * 7000))
+    }, 7000 + i * 7000))
     const resume = this.act.titleResume?.()
     const continueTitle = resume && h('button', {
-      class: `title-resume-card ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
+      class: `title-resume-card is-primary ${resume.source === 'atlas' ? 'is-atlas' : 'is-story'}`,
       type: 'button', 'data-entry-action': 'resume',
       onclick: () => { if (this.act.continueTitle) this.act.continueTitle(resume); else this.go('profiles', 'title') },
       'aria-label': resume.source === 'atlas'
@@ -192,15 +203,14 @@ export class Shell {
           onclick: () => this.act.atlas?.(), 'aria-label': 'افتح موسم الساقية في دفتر الأثر',
         }, h('span', { class: 'title-season-shade', 'aria-hidden': true }), h('span', { class: 'title-season-copy' },
           h('small', null, 'موسم الساقية · الفصل الأول'), h('b', null, 'دفتر الأثر'), h('span', null, 'عشر قضايا ميدانية · افتحها من أي مكان')),
-          h('span', { class: 'title-season-thumb', style: { backgroundImage: `url("${ATLAS_SEASON_PLATE}")` }, 'aria-hidden': true }),
+          h('span', { class: 'title-season-thumb', style: { backgroundImage: `url("${ATLAS_SEASON_THUMB}")` }, 'aria-hidden': true }),
           h('span', { class: 'title-season-mark', 'aria-hidden': true }, '◈')),
         action('أرشيف ياسين', 'القرى والشهود ووقائع الماضي', '◇', false, () => this.act.memoryCampaign(), 'memory'),
         action('الإنجازات', 'شوف الخيوط اللي فتحتها', '◇', false, () => this.go('achievements', 'title'), 'achievements'),
         action('الإعدادات', 'الصوت وحجم الخط والتباين', '◇', false, () => this.go('settings', 'title'), 'settings')))
     return h('section', { class: 'page title' },
-      h('div', { class: 'title-backdrop', 'aria-hidden': true }, slides, h('i', { class: 'title-thread' })),
+      h('div', { class: `title-backdrop ${useSlideshow ? 'is-slideshow' : 'is-static'}`, 'aria-hidden': true }, slides, h('i', { class: 'title-thread' })),
       h('div', { class: 'title-atmosphere', 'aria-hidden': true },
-        titleArt() && h('img', { class: 'title-bg', src: titleArt(), alt: '', draggable: 'false' }),
         h('div', { class: 'title-glow' }),
         h('div', { class: 'title-horizon' }),
         h('div', { class: 'title-wire' })),
@@ -216,9 +226,9 @@ export class Shell {
         h('nav', { class: 'title-menu', 'aria-label': 'القائمة الرئيسية' },
           h('p', { class: 'title-menu-heading' }, 'ابدأ التحقيق'),
           h('div', { class: 'title-menu-primary' },
+            continueTitle,
             action('ابدأ القصة مع ياسين', canCreate ? 'بداية جديدة في وضع القصة' : 'السعة ممتلئة؛ افتح ملفات التحقيق لإدارة الحفظ', '٠١', true, () => this.startYassinStory(), 'quick-yassin'),
             action('العب بشخصية من اختيارك', 'خصّص شخصيتك واختار طريقة اللعب', '٠٢', false, () => this.startCreate(), 'custom-create'),
-            continueTitle,
           ),
           secondary)),
       h('footer', null,

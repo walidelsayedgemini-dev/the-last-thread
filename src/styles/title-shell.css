@@ -1,0 +1,47 @@
+/* Title shell refinement: one art source per mode, with a quiet premium dossier treatment. */
+.page.title .title-backdrop.is-static .title-still {
+  animation: none;
+  opacity: .78;
+  filter: saturate(.72) brightness(.52) contrast(1.04);
+}
+.page.title .title-backdrop.is-static .title-thread {
+  opacity: .7;
+}
+.page.title .title-backdrop.is-slideshow .title-slide {
+  will-change: opacity, transform;
+}
+.page.title .title-resume-card.is-primary {
+  border-inline-start: 3px solid var(--gold);
+  box-shadow: inset 0 1px #ffffff12, 0 8px 24px #0007;
+}
+.page.title .title-resume-card.is-primary:hover {
+  box-shadow: inset 0 1px #ffffff18, 0 12px 30px #0009;
+}
+.page.title .title-season-thumb {
+  image-rendering: auto;
+}
+
+@media (max-width: 760px) {
+  .page.title .title-backdrop.is-static .title-still {
+    object-position: 52% 42%;
+    opacity: .72;
+    filter: saturate(.68) brightness(.48) contrast(1.06);
+  }
+  .page.title .title-backdrop.is-static::after {
+    background: radial-gradient(ellipse at 50% 22%, transparent 8%, #070d12d9 66%), linear-gradient(180deg, #070d1288, #070d12f5 84%);
+  }
+  .page.title .title-menu-primary {
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page.title .title-backdrop.is-slideshow .title-slide,
+  .page.title .title-backdrop.is-static .title-still {
+    animation: none;
+    will-change: auto;
+  }
+  .page.title .title-backdrop.is-slideshow .title-slide:not(:first-child) {
+    display: none;
+  }
+}
