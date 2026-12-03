@@ -7,6 +7,13 @@
 - Confirm `docs/store/` contains the feature graphic, icon, phone screenshots, and tablet screenshots.
 - Test the signed AAB on a physical low-end Android device and confirm local saves survive an app restart.
 
+## Refresh store screenshots
+
+- After `pnpm build`, run `pnpm store:shots`. It starts and stops a temporary preview server when `BASE` is not supplied, then writes the 10 phone/tablet captures to the ignored `.tmp/store-shots/` directory by default.
+- To reuse an already-running preview, set `BASE` and `OUT`, for example: `BASE=http://127.0.0.1:4173/ OUT=artifacts/store pnpm store:shots`.
+- Review each generated phone/tablet screenshot against its existing `docs/store/` counterpart before copying it. Copy only reviewed `phone-01` through `phone-08` and `tablet-01` through `tablet-02` files; never regenerate or replace `icon-512.png` or `feature-graphic.png` with this script.
+- The capture-only page style hides transient save, new-letter, and toast notices so they do not cover store images; it does not alter the game UI or its notification behavior.
+
 ## GitHub Actions signing secrets
 
 `.github/workflows/android-apk.yml` reads these repository/environment secrets for signed release output:
