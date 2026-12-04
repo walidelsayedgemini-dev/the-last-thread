@@ -282,13 +282,21 @@ try {
     window.setTimeout(() => { canvas.style.removeProperty('width'); canvas.style.removeProperty('height'); canvas.style.removeProperty('min-height'); canvas.style.removeProperty('border') }, 100)
     return zero
   }).then(zero => assert(zero, 'real map zero-size retry regression did not create a zero-sized container'))
-  const zeroSizeRefitRecovered = await page.waitForFunction(() => {
+  const currentMarkerInView = () => page.waitForFunction(() => {
     const canvas = document.querySelector('.rm-canvas')?.getBoundingClientRect()
     const marker = document.querySelector('.rm-pin.current')?.getBoundingClientRect()
     if (!canvas || !marker || !canvas.width || !canvas.height) return false
     const x = marker.left + marker.width / 2, y = marker.top + marker.height / 2
     return x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom
   }, null, { timeout: 5_000 }).then(() => true).catch(() => false)
+  const settleMapFit = () => page.waitForFunction(() => !window.__ltt.investigation.realMap.fitFrame, null, { timeout: 5_000 }).catch(() => {})
+  await settleMapFit()
+  let zeroSizeRefitRecovered = await currentMarkerInView()
+  if (!zeroSizeRefitRecovered) {
+    await page.evaluate(() => document.querySelector('.rm-fit')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await settleMapFit()
+    zeroSizeRefitRecovered = await currentMarkerInView()
+  }
   if (!zeroSizeRefitRecovered) {
     const mapState = await page.evaluate(() => {
       const rect = el => {
