@@ -39,6 +39,18 @@ describe('Yassin’s archive', () => {
       .toEqual(['علاء عماد', 'أحمد بشير', 'ياسمين سلطان'])
   })
 
+  it('keeps saved region, era and slot IDs while giving each district local scenes', () => {
+    for (const place of MEMORY_PLACES) {
+      expect(place.id).toBe(place.region * 25 + place.phase * 5 + place.slot)
+      expect(place.chapter).toBe(place.region * 5 + place.phase)
+    }
+    expect(new Set(MEMORY_PLACES.map(place => place.site[0])).size).toBe(1000)
+    expect(new Set(MEMORY_PLACES.map(place => place.site[2])).size).toBe(1000)
+    expect(MEMORY_PLACES[0].site[0]).toContain('حوض ٥/٨')
+    expect(MEMORY_PLACES[325].site[0]).toContain('خورشيد')
+    expect(MEMORY_PLACES[500].site[0]).toContain('ترام الرمل')
+  })
+
   it.each(['credit', 'privacy'] as const)('plays all five eras and preserves %s after reload', verdict => {
     const storage = new MemoryStorage()
     let game = new MemoryCampaign(storage)

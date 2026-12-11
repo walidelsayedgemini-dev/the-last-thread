@@ -1,3 +1,5 @@
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import { arabicDigits } from '../core/clock'
 import { MemoryCampaign } from '../core/memoryCampaign'
 import { MAIN_STORIES, MEMORY_CHAPTERS, MEMORY_PEOPLE, MEMORY_PLACES, NETWORKS, PHASES, REGIONS, YEARS, relatedChapters, type MemoryChapter, type MemoryPlace, type MemoryWitness } from '../data/memoryWorld'
@@ -8,6 +10,17 @@ import { createMemorySceneFigure } from './memoryScene'
 type Page = 'scene' | 'map' | 'timeline' | 'people' | 'networks'
 const PAGES: [Page, string][] = [['scene', 'المكان'], ['map', 'الخريطة'], ['timeline', 'التسلسل الزمني'], ['people', 'الشهود'], ['networks', 'الشبكات']]
 const yearLabel = (phase: number) => arabicDigits(YEARS[phase])
+
+const normalizeMapName = (text: string) => text.toLowerCase()
+  .replace(/[\u064B-\u065F\u0670ـ]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ثمنيات/g, 'تمنيات')
+  .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+const MAP_INDEX = MEMORY_PLACES.map(place => ({
+  place,
+  name: normalizeMapName(`${place.title} ${REGIONS[place.region][1]}`),
+}))
 
 export class MemoryView {
   readonly el = h('dialog', { class: 'memory-view', 'aria-labelledby': 'memory-title' })
@@ -20,6 +33,8 @@ export class MemoryView {
   private page: Page = 'scene'
   private past = false
   private mapRegion = 0
+  private mapQuery = ''
+  private archiveMap?: L.Map
   private mapDistrict: 'all' | 'abis' | 'alex' = 'all'
   private timelinePhase = 0
   private selectedWitness?: number
@@ -29,6 +44,11 @@ export class MemoryView {
     this.campaign = new MemoryCampaign(storage)
     this.mapRegion = this.place.region
     this.timelinePhase = this.place.phase
+    this.el.addEventListener('close', () => {
+      if (this.open) return
+      this.archiveMap?.remove()
+      this.archiveMap = undefined
+    })
     this.el.append(h('header', { class: 'memory-head' }, h('div', null, this.heading, this.progress),
       h('button', { type: 'button', class: 'memory-button memory-quiet', onclick: () => this.el.close() }, 'رجوع للعبة')),
     this.nav, this.content, this.announcement)
@@ -64,6 +84,8 @@ export class MemoryView {
     this.announcement.textContent = place.title
   }
   private render(resetScroll = false): void {
+    this.archiveMap?.remove()
+    this.archiveMap = undefined
     const game = this.campaign
     this.progress.textContent = `${arabicDigits(game.clueCount)} / ${arabicDigits(MEMORY_PLACES.length)} دليل · ${arabicDigits(game.witnessCount)} / ${arabicDigits(MEMORY_PEOPLE.length)} شهادة · ${arabicDigits(game.confirmedCount)} / ${arabicDigits(MEMORY_CHAPTERS.length)} واقعة (٥٠٠ أبيس + ٥٠٠ الإسكندرية)`
     setChildren(this.nav, PAGES.map(([page, label]) => this.button(label, () => this.selectPage(page), 'memory-quiet', { 'aria-current': page === this.page ? 'page' : undefined })))
@@ -89,6 +111,7 @@ export class MemoryView {
     return h('div', { class: 'memory-scene' },
       game.clueCount === 0 && h('p', { class: 'memory-intro' }, 'لقيت اسم أمي على ورقة واحدة من ملف القطعة ١٥. عشان أفهم مين غيّر الخريطة قبل اختفاء خالي، هابدأ مع علاء في التمنيات. كل شاهد محتاج يشوف دليل قبل ما أثبّت كلامه.'),
       this.leads(),
+      this.button('افتح الخريطة وابحث عن مكان', () => { this.mapQuery = ''; this.mapDistrict = 'all'; this.selectPage('map'); this.content.querySelector<HTMLInputElement>('#memory-place-search')?.focus() }, 'memory-quiet'),
       h('div', { class: 'memory-scene-layout' },
         h('section', { class: 'memory-card' },
           h('div', { class: 'memory-section-head' }, h('div', null, h('small', null, region[0]), h('h3', null, place.site[0])),
@@ -151,37 +174,141 @@ export class MemoryView {
     return `${REGIONS[chapter.region][2]} ${PHASES[chapter.phase].clue}`
   }
   private map(): HTMLElement {
-    const visibleRegions = REGIONS.map((r, i) => ({ r, i })).filter(({ r }) =>
-      this.mapDistrict === 'all' ? true : this.mapDistrict === 'alex' ? r[1] === 'الإسكندرية' : r[1] !== 'الإسكندرية')
-    if (!visibleRegions.some(x => x.i === this.mapRegion)) this.mapRegion = visibleRegions[0]?.i ?? 0
-    const region = REGIONS[this.mapRegion]
-    const abisCount = REGIONS.filter(r => r[1] !== 'الإسكندرية').length * PHASES.length * 5
-    const alexCount = REGIONS.filter(r => r[1] === 'الإسكندرية').length * PHASES.length * 5
-    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${region[7]},${region[8]}`
-    const screen = h('section', { class: 'memory-map' }, h('h3', null, 'خريطة أبيس والإسكندرية'), h('p', { class: 'memory-note' },
-      `الأرشيف يضم ${arabicDigits(abisCount)} موقع في أبيس و${arabicDigits(alexCount)} موقع جديد في أحياء الإسكندرية الحقيقية بإحداثيات جوجل ماب وربط زمني من زلزال ١٩٩٢ لحد ٢٠٢٦.`))
-    const choose = h('select', { id: 'memory-region', onchange: () => {
-      this.mapRegion = Number(choose.value)
-      this.render()
-      this.content.querySelector('select')?.focus()
-    } }, visibleRegions.map(({ r, i }) => h('option', { value: i, selected: i === this.mapRegion }, `${r[0]} — ${r[1]}`)))
-    screen.append(
-      h('div', { class: 'memory-link-row', role: 'group', 'aria-label': 'تصفية حسب النطاق' },
-        this.button(`الكل (${arabicDigits(abisCount + alexCount)})`, () => { this.mapDistrict = 'all'; this.render() }, 'memory-quiet', { 'aria-pressed': String(this.mapDistrict === 'all') }),
-        this.button(`أبيس والضواحي (${arabicDigits(abisCount)})`, () => { this.mapDistrict = 'abis'; this.render() }, 'memory-quiet', { 'aria-pressed': String(this.mapDistrict === 'abis') }),
-        this.button(`أحياء الإسكندرية (${arabicDigits(alexCount)})`, () => { this.mapDistrict = 'alex'; this.render() }, 'memory-quiet', { 'aria-pressed': String(this.mapDistrict === 'alex') })),
-      h('div', { class: 'memory-filters' },
-        h('label', { for: choose.id }, 'المنطقة'), choose,
-        h('a', { class: 'memory-button memory-quiet', href: mapsUrl, target: '_blank', rel: 'noopener noreferrer' }, 'خرائط جوجل ↗')),
-      h('div', { class: 'memory-card' }, h('h4', null, region[0]), h('p', null, region[2])),
-      h('div', { class: 'memory-map-grid' }, PHASES.map((phase, index) => {
-        const chapter = MEMORY_CHAPTERS[this.mapRegion * PHASES.length + index]
-        return h('article', { class: 'memory-card' }, h('small', null, yearLabel(index)), h('h4', null, phase.name),
-          h('ul', { class: 'memory-list memory-place-list' }, chapter.sites.map(place =>
-            h('li', null, this.button(`${this.campaign.identified(place) ? '✓ ' : ''}${place.site[0]}`, () => this.visit(place), 'memory-quiet')))))
+    const canvas = h('div', { class: 'memory-map-canvas', 'aria-label': 'خريطة مناطق الأرشيف' })
+    const status = h('p', { class: 'memory-note', role: 'status' })
+    const regionSelect = h('select', { id: 'memory-region', onchange: () => selectRegion(Number(regionSelect.value)) })
+    const details = h('section', { class: 'memory-map-details', 'aria-label': 'مواقع المنطقة' })
+    const results = h('ul', { class: 'memory-list memory-map-results' })
+    const more = this.button('اعرض نتائج أكتر', () => {
+      const firstNew = visibleResults
+      visibleResults += 24
+      renderResults()
+      results.querySelectorAll('button')[firstNew]?.focus()
+    }, 'memory-quiet')
+    const input = h('input', { id: 'memory-place-search', type: 'search', value: this.mapQuery,
+      oninput: () => {
+        this.mapQuery = input.value
+        visibleResults = 24
+        refresh()
+      },
+    })
+    const scopes = [['all', 'الكل'], ['abis', 'أبيس والضواحي'], ['alex', 'الإسكندرية']] as const
+    const scopeButtons = scopes.map(([scope, label]) => this.button(label, () => {
+      this.mapDistrict = scope
+      visibleResults = 24
+      scopeButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(scopes[index][0] === scope)))
+      refresh()
+    }, 'memory-quiet', { 'aria-pressed': String(this.mapDistrict === scope) }))
+
+    let matchingPlaces: MemoryPlace[] = []
+    let visibleResults = 24
+    const map = L.map(canvas, { scrollWheelZoom: false, zoomControl: false, zoomAnimation: false, fadeAnimation: false, maxZoom: 19 })
+    this.archiveMap = map
+    map.setView([31.19, 29.96], 12, { animate: false })
+    const tileMessage = h('p', { class: 'memory-note', role: 'status', hidden: true }, 'خلفية الشوارع مش متاحة حاليًا. تقدر تستخدم علامات المناطق والبحث.')
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>',
+      maxZoom: 19,
+    }).on('tileerror', () => { tileMessage.hidden = false })
+      .on('tileload', () => { tileMessage.hidden = true }).addTo(map)
+    const markers = L.layerGroup().addTo(map)
+    const positions = (i: number): L.LatLngTuple => [REGIONS[i][7], REGIONS[i][8]]
+    const placeButton = (place: MemoryPlace, showRegion = false) => this.button(
+      `${this.campaign.identified(place) ? '✓ ' : ''}${place.site[0]}${showRegion ? ` · ${REGIONS[place.region][0]} · ${yearLabel(place.phase)}` : ''}`,
+      () => this.visit(place), 'memory-quiet',
+    )
+    const renderResults = () => {
+      setChildren(results, this.mapQuery.trim() ? matchingPlaces.slice(0, visibleResults)
+        .map(place => h('li', null, placeButton(place, true))) : [])
+      more.hidden = !this.mapQuery.trim() || visibleResults >= matchingPlaces.length
+    }
+    const showRegion = () => {
+      const region = REGIONS[this.mapRegion]
+      const chapters = MEMORY_CHAPTERS.slice(this.mapRegion * PHASES.length, (this.mapRegion + 1) * PHASES.length)
+      const matches = new Set(matchingPlaces.map(place => place.id))
+      setChildren(details, h('div', { class: 'memory-card' },
+        h('h4', null, region[0]), h('p', null, region[2]),
+        h('a', { class: 'memory-button memory-quiet', href: `https://www.google.com/maps/search/?api=1&query=${region[7]},${region[8]}`,
+          target: '_blank', rel: 'noopener noreferrer' }, 'افتح المنطقة في خرائط جوجل'),
+      ), h('div', { class: 'memory-map-grid' }, chapters.flatMap(chapter => {
+        const sites = chapter.sites.filter(place => matches.has(place.id))
+        return sites.length ? [h('article', { class: 'memory-card' },
+          h('h4', null, `${yearLabel(chapter.phase)} · ${PHASES[chapter.phase].name}`),
+          h('ul', { class: 'memory-list memory-place-list' }, sites.map(place => h('li', null, placeButton(place)))),
+        )] : []
       })))
+    }
+    const selectRegion = (i: number) => {
+      this.mapRegion = i
+      regionSelect.value = String(i)
+      markers.eachLayer(layer => {
+        const marker = layer as L.Marker
+        const selected = marker.getLatLng().equals(positions(i))
+        marker.getElement()?.setAttribute('aria-pressed', String(selected))
+        marker.setZIndexOffset(selected ? 1000 : 0)
+      })
+      showRegion()
+      map.panTo(positions(i), { animate: false })
+    }
+    const refresh = () => {
+      const words = normalizeMapName(this.mapQuery).split(' ').filter(Boolean)
+      matchingPlaces = MAP_INDEX.filter(({ place, name }) => {
+        const alex = REGIONS[place.region][1] === 'الإسكندرية'
+        return (this.mapDistrict === 'all' || alex === (this.mapDistrict === 'alex')) &&
+          words.every(word => /^\d+$/.test(word) ? name.split(' ').includes(word) : name.includes(word))
+      }).map(({ place }) => place)
+      const regions = [...new Set(matchingPlaces.map(place => place.region))]
+      const activeRegion = regions.includes(this.mapRegion) ? this.mapRegion : regions[0]
+      markers.clearLayers()
+      regionSelect.disabled = !regions.length
+      setChildren(regionSelect, regions.length ? regions.map(i => h('option', { value: i, selected: i === activeRegion }, REGIONS[i][0]))
+        : h('option', null, 'مفيش مناطق مطابقة'))
+      for (const i of regions) {
+        const title = REGIONS[i][0]
+        const marker = L.marker(positions(i), {
+          title, alt: title,
+          icon: L.divIcon({ className: 'memory-map-pin', iconSize: [44, 44], iconAnchor: [22, 22] }),
+          zIndexOffset: i === activeRegion ? 1000 : 0,
+        }).bindTooltip(title).on('click', () => selectRegion(i)).addTo(markers)
+        const pin = marker.getElement()
+        pin?.setAttribute('aria-label', title)
+        pin?.setAttribute('aria-pressed', String(i === activeRegion))
+        pin?.addEventListener('keydown', event => {
+          if (event.key !== ' ') return
+          event.preventDefault()
+          selectRegion(i)
+        })
+      }
+      if (activeRegion === undefined) {
+        details.replaceChildren()
+      } else {
+        this.mapRegion = activeRegion
+        showRegion()
+        map.invalidateSize({ pan: false })
+        map.fitBounds(L.latLngBounds(regions.map(positions)), { padding: [28, 28], maxZoom: 15, animate: false })
+      }
+      status.textContent = matchingPlaces.length
+        ? `${arabicDigits(matchingPlaces.length)} موقع في ${arabicDigits(regions.length)} منطقة`
+        : 'مفيش مواقع بالاسم ده. جرّب اسم تاني أو غيّر النطاق.'
+      renderResults()
+    }
+    const screen = h('section', { class: 'memory-map' },
+      h('h3', null, 'خريطة أبيس والإسكندرية'),
+      h('p', { class: 'memory-note' }, 'كل علامة بتفتح مواقع المنطقة عبر السنين. العلامات تقريبية والمشاهد جزء من حكاية اللعبة.'),
+      h('div', { class: 'memory-filters' }, h('label', { for: input.id }, 'ابحث باسم المكان أو المنطقة'), input),
+      h('div', { class: 'memory-link-row', role: 'group', 'aria-label': 'نطاق البحث' }, scopeButtons),
+      status,
+      canvas,
+      h('div', { class: 'memory-filters' },
+        this.button('قرّب الخريطة', () => map.zoomIn(), 'memory-quiet'),
+        this.button('بعّد الخريطة', () => map.zoomOut(), 'memory-quiet'),
+        h('label', { for: regionSelect.id }, 'المنطقة'), regionSelect),
+      tileMessage, results, more, details,
+    )
+    requestAnimationFrame(() => { if (this.archiveMap === map && canvas.isConnected) refresh() })
     return screen
   }
+
   private timeline(): HTMLElement {
     const phase = this.timelinePhase
     const events = MEMORY_CHAPTERS.filter(c => c.phase === phase).sort((a, b) => a.month - b.month || a.day - b.day)
