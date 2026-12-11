@@ -27,10 +27,12 @@ export type Place = {
   pos: Vec2
   /** Short label for the minimap. */
   short: string
-  /** Real-world position (WGS84). Abis spots are fictional but placed inside the real Abis district. */
+  /** Real-world map anchor (WGS84). For a fictional scene this can be the public village position. */
   mapPos: { lat: number; lng: number }
   /** true = a real landmark/station, false = fictional place inside a real neighbourhood. */
   realSite: boolean
+  /** Named geographic anchor when the playable scene is invented within a real locality. */
+  locality?: string
 
   description: string
   /** Landmarks that can be photographed (in-world camera or real photo). */

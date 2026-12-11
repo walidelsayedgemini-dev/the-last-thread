@@ -23,6 +23,41 @@ export const CHARACTER_ART: Partial<Record<CharacterId, { src: string; alt: stri
 
 /** Original fictional environments; existing landmark imagery stays unchanged. */
 export const SCENE_ART: Partial<Record<PlaceId, SceneArt>> = {
+  omda_house: {
+    src: new URL('../assets/scenes/omda-house.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/omda-house.webp', import.meta.url).href,
+    alt: 'مندرة ريفية مفتوحة على الطريق، بعمدان خشب وعربية فاتحة', mood: 'دفتر الدوّار',
+  },
+  mill: {
+    src: new URL('../assets/scenes/mill.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/mill.webp', import.meta.url).href,
+    alt: 'حجر رحاية دائري وشكاير غلة بإضاءة شباك المطحنة', mood: 'غبار الرحاية',
+  },
+  old_school: {
+    src: new URL('../assets/scenes/old-school.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/old-school.webp', import.meta.url).href,
+    alt: 'فناء مدرسة ريفية هادي، بوابة حديد ودكة خشب', mood: 'طباشير الفناء',
+  },
+  guava_orchard: {
+    src: new URL('../assets/scenes/guava-orchard.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/guava-orchard.webp', import.meta.url).href,
+    alt: 'صفوف شجر جوافة وقناية ضحلة وصناديق تحت الشجر', mood: 'قناية الجوافة',
+  },
+  health_unit: {
+    src: new URL('../assets/scenes/health-unit.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/health-unit.webp', import.meta.url).href,
+    alt: 'أوضة انتظار هادية بدكة خشب وشباك أدوية', mood: 'دكة الانتظار',
+  },
+  waterwheel: {
+    src: new URL('../assets/scenes/waterwheel.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/waterwheel.webp', import.meta.url).href,
+    alt: 'ساقية خشب على مجرى مية ضيق بين الحقول', mood: 'حجر الحوض',
+  },
+  thawra_ezba5: {
+    src: new URL('../assets/scenes/thawra-ezba5.webp', import.meta.url).href,
+    mobileSrc: new URL('../assets/scenes/phone/thawra-ezba5.webp', import.meta.url).href,
+    alt: 'بيوت منخفضة ونخل ومركب صغيرة على شط الترعة', mood: 'ترعة الثورة',
+  },
   kom_dikka: { src: new URL('../assets/scenes/kom-dikka.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/kom-dikka.webp', import.meta.url).href, alt: 'المسرح الروماني بكوم الدكة ليلًا تحت إضاءة هادئة وضباب الإسكندرية', mood: 'صدى الحجر • كوم الدكة' },
   alex_museum: { src: new URL('../assets/scenes/alex-museum.webp', import.meta.url).href, alt: 'واجهة متحف الإسكندرية القومي الهادئة', mood: 'ذاكرة الورق • المتحف القومي' },
   zeinab_home: { src: new URL('../assets/scenes/zeinab-home.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/zeinab-home.webp', import.meta.url).href, alt: 'أوضة ريفية قديمة، ماكينة خياطة ستّك مهدية وضوء دافي', mood: 'دفا البيت • عند ستّك' },
@@ -32,7 +67,6 @@ export const SCENE_ART: Partial<Record<PlaceId, SceneArt>> = {
   mudayfa: { src: new URL('../assets/scenes/mudayfa.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/mudayfa.webp', import.meta.url).href, alt: 'مضيفة قرية ١٥ المفتوحة وفي ضهرها مئذنة وجدار الجامع', mood: 'المضيفة • في ضهرها الجامع' },
   cafe_mahdi: { src: new URL('../assets/scenes/cafe-mahdi.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/cafe-mahdi.webp', import.meta.url).href, alt: 'قهوة عم مهدي بسقفها القش وترابيزاتها القديمة في قرية ١٥', mood: 'لمّة المغرب • قهوة عم مهدي' },
   cafe_arafa: { src: new URL('../assets/scenes/cafe-arafa.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/cafe-arafa.webp', import.meta.url).href, alt: 'قهوة عم عرفة على ناصية شارع قرية ١٥ وناسها حوالين الكراسي', mood: 'ناصية الشارع • قهوة عم عرفة' },
-  thawra_ezba5: { src: new URL('../assets/scenes/thawra-ezba5.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/thawra-ezba5.webp', import.meta.url).href, alt: 'عزبة ٥ بالثورة الرئيسية على شط الترعة ومركب خشب ومكنة الري', mood: 'ترعة الثورة • عزبة ٥' },
   tamanyat_5_8: { src: new URL('../assets/scenes/tamanyat-5-8.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/tamanyat-5-8.webp', import.meta.url).href, alt: 'شارع قرية ٥/٨ التمنيات ببيوت الطوب الأحمر والنخل وقت العصر', mood: 'طريق التمنيات • قرية ٥/٨' },
   canal_bridge: { src: new URL('../assets/scenes/canal-bridge.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/canal-bridge-mobile.webp', import.meta.url).href, alt: 'كوبري خرساني ضيق على الترعة وماء يعكس أنوار الليل', mood: 'ضباب الميّه • الكوبري' },
   plot15: { src: new URL('../assets/scenes/plot15.webp', import.meta.url).href, mobileSrc: new URL('../assets/scenes/phone/plot15.webp', import.meta.url).href, alt: 'حقل برسيم على حافة الترعة وحجر حدودي عند طرف الأرض', mood: 'تراب طازة • القطعة ١٥' },
