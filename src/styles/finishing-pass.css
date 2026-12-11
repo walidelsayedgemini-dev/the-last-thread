@@ -215,7 +215,137 @@
 @media (prefers-reduced-motion: reduce) {
   #ui > .investigation .inv-mobile-nav button,
   #ui > .investigation .inv-pin-dot,
-  #ui > .dialogue .dlg-choice {
+  #ui > .dialogue .dlg-choice,
+  #ui > .letter-layer .letter-notice.in,
+  #ui > .letter-layer .ln-env,
+  .page.title .title-season-card {
+    animation: none;
     transition: none;
   }
+}
+
+/* ============================================================================
+   UI/UX Pro Max Alignment: non-overlapping overlays, RTL card reflow, targets
+   ============================================================================ */
+.page.title .title-location,
+.page.title .title-secondary h3,
+.page.title footer {
+  color: #bcb2a3;
+}
+
+.page.title .title-secondary-grid {
+  align-items: stretch;
+}
+
+/* Give the illustrated Atlas entry full horizontal room so RTL text never squeezes beside its thumb. */
+.page.title .title-season-card {
+  grid-column: 1 / -1;
+  order: -1;
+  min-height: 78px;
+  grid-template-columns: minmax(0, 1fr) 74px 20px;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+}
+
+.page.title .title-season-copy {
+  gap: 2px;
+}
+
+.page.title .title-season-copy span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.5;
+}
+
+@media (min-width: 761px) {
+  .page.title .title-secondary-grid:not(:has([data-entry-action='profiles'])) > .title-action:last-child {
+    grid-column: 1 / -1;
+    min-height: 52px;
+  }
+}
+
+/* Center ceremonial chapter intros so they stay clear of both the top objective strip and mobile nav dock. */
+#ui > .chapter-banner {
+  place-items: center;
+  padding: max(68px, calc(14px + var(--safe-t, 0px))) 16px max(78px, calc(16px + var(--safe-b, 0px)));
+  background: radial-gradient(ellipse at 50% 50%, #000000d9, #00000066 60%, transparent 85%);
+}
+
+/* Anchor incoming letter alerts without obscuring the scene header or objective card. */
+@keyframes uiux-letter-in {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes uiux-letter-in-mobile {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+#ui > .letter-layer .letter-notice {
+  top: calc(74px + var(--safe-t, 0px));
+  inset-inline-start: auto;
+  inset-inline-end: clamp(12px, 2vw, 24px);
+  transform: none;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  width: min(440px, calc(100vw - 24px));
+  border-radius: 10px;
+}
+
+#ui > .letter-layer .letter-notice.in {
+  animation: uiux-letter-in .45s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+#ui > .letter-layer .ln-later,
+#ui > .letter-layer .letter-close {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (min-width: 1100px) {
+  #ui > .hud .toasts {
+    top: auto;
+    bottom: calc(22px + var(--safe-b, 0px));
+    inset-inline-start: auto;
+    inset-inline-end: 20px;
+  }
+}
+
+@media (max-width: 1099px) {
+  #ui > .letter-layer .letter-notice {
+    top: auto;
+    bottom: calc(112px + var(--safe-b, 0px));
+    inset-inline: 10px;
+    margin-inline: auto;
+    gap: 8px;
+    padding: 10px 12px;
+    width: min(470px, calc(100vw - 20px));
+  }
+
+  #ui > .letter-layer .letter-notice.in {
+    animation: uiux-letter-in-mobile .42s cubic-bezier(.22, 1, .36, 1) both;
+  }
+}
+
+/* Keep the save indicator clear of the mobile bottom navigation dock. */
+@media (max-width: 820px) {
+  body.investigation-active #ui .save-chip {
+    bottom: calc(76px + var(--safe-b, 0px));
+  }
+}
+
+/* Ensure touch targets meet minimum ergonomic hit sizes and readable wrapping. */
+#ui .inv-pin,
+#ui .inv-scene-pin {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+#ui .rm-chip.rm-fit {
+  min-height: 40px;
+  padding: 6px 12px;
 }

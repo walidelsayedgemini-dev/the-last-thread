@@ -39,11 +39,11 @@
 [data-atlas-root] button,
 [data-atlas-root] input,
 [data-atlas-root] select { font: inherit; }
-[data-atlas-root] button { color: inherit; }
+[data-atlas-root] button { color: inherit; cursor: pointer; }
 [data-atlas-root] button:focus-visible,
 [data-atlas-root] input:focus-visible,
 [data-atlas-root] select:focus-visible {
-  outline: 2px solid var(--atlas-gold);
+  outline: 3px solid var(--atlas-gold);
   outline-offset: 3px;
 }
 [data-atlas-root] button:disabled { cursor: not-allowed; }
@@ -526,4 +526,11 @@
   [data-atlas-root] .atlas-site-copy strong {font-size:.88rem}
   [data-atlas-root] .atlas-hero img {opacity:.92;filter:saturate(.85) contrast(1.02)}
   [data-atlas-root] .atlas-hero-shade {background:linear-gradient(0deg,#091218ee,transparent 70%)}
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-atlas-root] * {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
 }
