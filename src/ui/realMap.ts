@@ -1,7 +1,7 @@
 /**
  * Real map of the game world on top of OpenStreetMap tiles (a Google-Maps-like street map, with a
  * satellite switch). Landmarks such as Qaitbay Citadel or the Bibliotheca sit at their real
- * coordinates; the Abis spots are fictional but placed inside the real Abis district.
+ * coordinates. Abis scenes include fictional stops anchored to real villages.
  * Every place has an "open in Google Maps" link. If the tiles cannot load (offline) the caller
  * falls back to the drawn map.
  */
@@ -10,10 +10,12 @@ import 'leaflet/dist/leaflet.css'
 import { PLACE_LIST, PLACES } from '../data/places'
 import type { Place, PlaceId } from '../data/types'
 import { sceneUrl, sceneSrcSet } from './art'
+import { SCENE_ART } from './visualAssets'
 import { h } from './dom'
 
 export const MAP_GLYPH: Record<string, string> = {
-  zeinab_home: '⌂', mahmoud_house: '⌂', cafe_ragab: '♨', abis_mosque: '☪', mudayfa: '🏛', cafe_mahdi: '♨', cafe_arafa: '☕', thawra_ezba5: '≋', tamanyat_5_8: '⌂', canal_bridge: '≋', plot15: '▦', abis_stop: '⇄',
+  omda_house: '▤', mill: '◉', old_school: '▣', guava_orchard: '▥', health_unit: '✚', waterwheel: '◌', thawra_ezba5: '≋',
+  zeinab_home: '⌂', mahmoud_house: '⌂', cafe_ragab: '♨', abis_mosque: '☪', mudayfa: '🏛', cafe_mahdi: '♨', cafe_arafa: '☕', tamanyat_5_8: '⌂', canal_bridge: '≋', plot15: '▦', abis_stop: '⇄',
   raml_stop: '⇄', mansheya: '⚖', qaitbay: '♜', bibliotheca: '▤', pompey: '┃', corniche: '⚓',
 }
 
@@ -66,7 +68,7 @@ export class RealMap {
       h('div', { class: 'rm-bar' }, this.styleBtn, this.fitBtn, this.scopeBtn,
         h('a', { class: 'rm-chip rm-gmaps', target: '_blank', rel: 'noopener noreferrer', href: googleMapsUrl(PLACES[this.current]) }, 'افتح في خرائط جوجل ↗')),
       h('p', { class: 'rm-goal', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, 'الهدف الحالي: لا توجد وجهة محددة.'),
-      h('p', { class: 'rm-note' }, 'القلعة والمكتبة والعمود والمحطات أماكن حقيقية بإحداثياتها. بيوت وقهوة عزبة ١٥ متخيَّلة جوه حي أبيس الحقيقي.'))
+      h('p', { class: 'rm-note' }, 'علامات القرى بتدلّ على مواقعها على الخريطة. بعض المشاهد جوّه القرى متخيّلة للقصة.'))
   }
 
   /** Whether the browser even has a chance of loading remote tiles. */
@@ -150,9 +152,9 @@ export class RealMap {
     const same = p.district === here.district
     const stop = PLACES[here.district === 'city' ? 'raml_stop' : 'abis_stop']
     const body = h('div', { class: 'rm-pop' },
-      h('img', { class: 'rm-preview', src: sceneUrl(p.id, this.hour), srcset: sceneSrcSet(p.id, this.hour), sizes: '260px', alt: '' }),
+      h('img', { class: 'rm-preview', src: sceneUrl(p.id, this.hour), srcset: sceneSrcSet(p.id, this.hour), sizes: '260px', alt: p.locality ? SCENE_ART[p.id]?.alt ?? '' : '' }),
       h('b', null, p.name),
-      h('small', null, p.realSite ? 'مكان حقيقي في الإسكندرية' : 'مكان متخيَّل جوه حي أبيس الحقيقي'),
+      h('small', null, p.locality ? `${p.locality} · المشهد من القصة` : p.realSite ? 'مكان حقيقي في الإسكندرية' : 'مكان متخيَّل في أبيس'),
       p.id === this.goal && h('strong', { class: 'rm-goal-tag' }, 'الهدف الحالي للتحقيق'),
       h('strong', { class: `rm-status${same ? ' available' : ' remote'}` }, p.id === this.current ? 'أنت هنا' : same ? 'متاح في منطقتك' : 'خارج المنطقة الحالية'),
       !same && h('p', { class: 'rm-lock-reason' }, `سبب عدم الإتاحة: الوصول يتطلب الذهاب إلى ${stop.name} واستخدام علامة السفر.`),

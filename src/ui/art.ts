@@ -3,6 +3,7 @@
  * (neutral + optional "tense" variant). Files are discovered with Vite globs, so missing variants
  * simply fall back to the night/neutral image and new art only needs to be dropped in the folder.
  */
+import type { PlaceId } from '../data/types'
 import type { Avatar } from '../services/profiles'
 
 const NIGHT = import.meta.glob('../assets/scenes/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
@@ -49,7 +50,7 @@ const SCENE_FILE: Record<string, string> = {
   cafe_arafa: 'cafe-arafa',
   thawra_ezba5: 'thawra-ezba5',
   tamanyat_5_8: 'tamanyat-5-8',
-}
+} satisfies Record<PlaceId, string>
 
 const byStem = (files: Record<string, string>, stem: string) => files[Object.keys(files).find(k => k.endsWith(`/${stem}.webp`)) ?? '']
 
@@ -101,6 +102,13 @@ export function playerPortrait(avatar?: Partial<Avatar>, variant: 'neutral' | 't
  * describe. Hotspots without an entry fall back to a position derived from their world offset.
  */
 export const PIN_POS: Record<string, { x: number; y: number }> = {
+  hs_abis4_guest_bench: { x: 39, y: 66 },
+  hs_abis4_mill_scale: { x: 76, y: 59 },
+  hs_abis4_school_gate: { x: 66, y: 53 },
+  hs_abis4_guava_crates: { x: 78, y: 69 },
+  hs_abis4_health_bench: { x: 73, y: 67 },
+  hs_abis4_waterwheel_channel: { x: 62, y: 72 },
+  hs_thawra_landing: { x: 51, y: 59 },
   hs_sewing: { x: 14, y: 50 },
   hs_door_thread: { x: 74, y: 44 },
   hs_mahmoud_voicemail: { x: 34, y: 43 },

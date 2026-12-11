@@ -3,7 +3,8 @@ import type { Place, PlaceId } from './types'
 /**
  * World layout. The playable map compresses the real geography: the city (and the sea to its north)
  * occupies negative Z; Abis lies to the south-east across the farmland and is linked by the
- * microbus line. Landmark GPS anchors are the real public coordinates used for field photography.
+ * microbus line. Abis village anchors use GeoNames locality positions, while the scenes within
+ * those villages and the playable route are fictional.
  */
 export const PLACES: Record<PlaceId, Place> = {
   kom_dikka: {
@@ -45,8 +46,9 @@ export const PLACES: Record<PlaceId, Place> = {
     description: 'قهوة ناصية في قلب قرية ١٥ عند تفرّع الشوارع الداخلية. كنكة الشاي ما بتبطلش على النار، وعم عرفة حافظ وش كل واحد دخل القرية من الصبح لليل.',
   },
   thawra_ezba5: {
-    id: 'thawra_ezba5', name: 'عزبة ٥ — الثورة الرئيسية', short: 'عزبة ٥ / الثورة', mapPos: { lat: 31.1214, lng: 30.0039 }, realSite: false, district: 'abis', pos: { x: -45, z: 128 },
-    description: 'عزبة ٥ على طريق الثورة الرئيسية جنب الترعة ومكنة الري القديمة. هنا ساكن أحمد بشير، وأي نقل تقيل بين قرية ١٥ والطريق العمومي بيعدّي من قدام بابهم.',
+    id: 'thawra_ezba5', name: 'عزبة ٥ — خط الثورة', short: 'عزبة ٥ / الثورة', district: 'abis', realSite: false,
+    locality: 'عزبة الثورة', mapPos: { lat: 31.16116, lng: 30.01685 }, pos: { x: -45, z: 128 },
+    description: 'على برّ الترعة بيوت واطية ونخل، ومركب صغيرة مربوطة عند الحافة. أحمد بشير بيقف مع عربيات المحصول على المدق اللي طالع من العزبة.',
   },
   tamanyat_5_8: {
     id: 'tamanyat_5_8', name: 'قرية ٥/٨ — التمنيات', short: 'قرية ٥/٨', mapPos: { lat: 31.1328, lng: 30.0156 }, realSite: false, district: 'abis', pos: { x: 215, z: 185 },
@@ -100,20 +102,23 @@ export const PLACES: Record<PlaceId, Place> = {
     description: 'فرن طوب لبن بيولّع من قبل الفجر. أقفاص العيش البلدي بتبرد على الرف، وشكاير الدقيق مرصوصة جنب دفتر صرف التموين. ريحة العيش السخن بتلم العزبة كلها.',
   },
   old_school: {
-    id: 'old_school', name: 'مدرسة العزبة القديمة', short: 'المدرسة', mapPos: { lat: 31.1458, lng: 30.0095 }, realSite: false, district: 'abis', pos: { x: 125, z: 292 },
-    description: 'مدرسة ابتدائي بدور واحد، بوابة حديد صدّية وسارية علم مايلة. على السبورة جوه الفصل لسه فيه حساب مكتوب بالطباشير من سنين، ولوحة إعلانات مليانة ورق قديم.',
+    id: 'old_school', name: 'المدرسة القديمة — قرية ١٢/٤', short: 'مدرسة ١٢/٤', district: 'abis', realSite: false,
+    locality: 'قرية ١٢/٤ بأبيس', mapPos: { lat: 31.13678, lng: 29.99864 }, pos: { x: 125, z: 292 },
+    description: 'بوابة حديد بتفتح على فناء مدرسة بدور واحد. الأستاذ منير لسه بيحتفظ بكراسات تلاميذ خط عرابي، وفيها أول رسمة مساحة عملها محمود.',
   },
   pump_station: {
     id: 'pump_station', name: 'ماكينة الري', short: 'الماكينة', mapPos: { lat: 31.1498, lng: 30.0085 }, realSite: false, district: 'abis', pos: { x: 195, z: 135 },
     description: 'أوضة طوب أحمر على الترعة فيها ماكينة ديزل بتشفط المية للأراضي. ماسورة تخينة بتصب في القناية، وبراميل جاز، ودفتر نوبتجيات متعلق على مسمار.',
   },
   omda_house: {
-    id: 'omda_house', name: 'دوّار العمدة', short: 'الدوّار', mapPos: { lat: 31.1445, lng: 30.0042 }, realSite: false, district: 'abis', pos: { x: -15, z: 300 },
-    description: 'بيت كبير قديم بمندرة ودكك خشب وفانوس نحاس. على الترابيزة الجانبية دفتر الزيارات، وقدام الباب البيجو القديمة بتاعة العمدة اللي ما بتتحركش غير في المناسبات.',
+    id: 'omda_house', name: 'دوّار أبو الستار — أبيس الرابعة', short: 'دوّار أبيس ٤', district: 'abis', realSite: false,
+    locality: 'أبيس الرابعة الرئيسية', mapPos: { lat: 31.14722, lng: 30.00043 }, pos: { x: -15, z: 300 },
+    description: 'مندرة بدكك خشب على طريق خط عرابي. قدام الدوّار بيجو فاتحة، وجوّه دفتر الزيارات اللي العمدة بيفتحه قبل أي قعدة حدود.',
   },
   guava_orchard: {
-    id: 'guava_orchard', name: 'جنينة الجوافة', short: 'الجنينة', mapPos: { lat: 31.1482, lng: 30.0110 }, realSite: false, district: 'abis', pos: { x: 205, z: 230 },
-    description: 'صفوف شجر جوافة وقناية مية بين الصفوف، وعشّة الغفير الخشب في الآخر. الجوافة الواقعة على الأرض بتقول إن حد عدّى من هنا بالليل.',
+    id: 'guava_orchard', name: 'جنينة الجوافة — عزبة ٩/٤', short: 'جوافة ٩/٤', district: 'abis', realSite: false,
+    locality: 'عزبة ٩/٤ بأبيس', mapPos: { lat: 31.14099, lng: 30.01235 }, pos: { x: 205, z: 230 },
+    description: 'في طرف العزبة، قناية ضيقة بين صفوف الجوافة وصناديق الجمع. مدق العربيات بين الشجر بيبان من عشّة الغفير.',
   },
   rail_crossing: {
     id: 'rail_crossing', name: 'مزلقان السكة الحديد', short: 'المزلقان', mapPos: { lat: 31.1440, lng: 30.0020 }, realSite: false, district: 'abis', pos: { x: -85, z: 145 },
@@ -128,16 +133,19 @@ export const PLACES: Record<PlaceId, Place> = {
     description: 'برج حمام طين عالي على شكل قمع، بسلّم خشب ومزاغل صغيرة. الحمام الزاجل بيرجع لصاحبه مهما بعد، ومعاه أحياناً رسايل محدش يعرف عنها حاجة.',
   },
   mill: {
-    id: 'mill', name: 'مطحنة الغلال', short: 'المطحنة', mapPos: { lat: 31.1452, lng: 30.0048 }, realSite: false, district: 'abis', pos: { x: -55, z: 282 },
-    description: 'مطحنة قديمة بحجر رحاية كبير وسير جلد بيلف. غبار الدقيق متعلق في النور، والشكاير مرصوصة جنب ميزان بلدي ونتيجة حيطة واقفة على شهر قديم.',
+    id: 'mill', name: 'مطحنة عم صابر — قرية ٥/٤', short: 'مطحنة ٥/٤', district: 'abis', realSite: false,
+    locality: 'قرية ٥/٤ بأبيس', mapPos: { lat: 31.1529, lng: 29.99365 }, pos: { x: -55, z: 282 },
+    description: 'المطحنة جوّه حوش فرعي في قرية خمسة على أربعة. حجر الرحاية بيلف جنب الشكاير، وصابر بيعلّق وصولات الغلة على نتيجة الحيطة.',
   },
   health_unit: {
-    id: 'health_unit', name: 'الوحدة الصحية', short: 'الوحدة', mapPos: { lat: 31.1462, lng: 30.0058 }, realSite: false, district: 'abis', pos: { x: 60, z: 305 },
-    description: 'وحدة صحية دورين مدهونة أزرق وأبيض، دكة انتظار طويلة وشباك صيدلية صغير. على الحيطة بوستر التطعيمات، وعلى المكتب دفتر الكشف اللي بيتسجل فيه كل اللي دخل.',
+    id: 'health_unit', name: 'الوحدة الصحية — عزبة ٧/٤', short: 'وحدة ٧/٤', district: 'abis', realSite: false,
+    locality: 'عزبة ٧/٤ بأبيس', mapPos: { lat: 31.14479, lng: 30.02276 }, pos: { x: 60, z: 305 },
+    description: 'أوضة انتظار بطلاء أزرق ودكة قدام شباك الصرف. أهل الحوض بيعدّوا على دكتورة أمل بعد الشغل في الغيط.',
   },
   waterwheel: {
-    id: 'waterwheel', name: 'الساقية القديمة', short: 'الساقية', mapPos: { lat: 31.1490, lng: 30.0075 }, realSite: false, district: 'abis', pos: { x: 125, z: 128 },
-    description: 'ساقية خشب قديمة على الترعة، وحوض حجر جنبها وجاموسة بتريّح في الضل. على حجر الحوض أسامي محفورة من أجيال، منهم اسم خالك وهو صغير.',
+    id: 'waterwheel', name: 'الساقية القديمة — قرية ١٣/٤', short: 'ساقية ١٣/٤', district: 'abis', realSite: false,
+    locality: 'قرية ١٣/٤ بأبيس', mapPos: { lat: 31.13709, lng: 29.99455 }, pos: { x: 125, z: 128 },
+    description: 'الساقية في طرف الحقول عند قناية صغيرة. على حجر الحوض خدوش من أيام ما محمود كان لسه بيتمرّن على القياس بالخطوة.',
   },
 }
 
