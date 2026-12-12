@@ -57,6 +57,8 @@ export class RealMap {
   private readonly scopeBtn: HTMLButtonElement
   private fitFrame = 0
   private fitGeneration = 0
+  private fitHoldFrame = 0
+  private fitTarget?: { lat: number; lng: number; zoom: number }
 
   constructor(private readonly d: RealMapDeps) {
     this.canvas = h('div', { class: 'rm-canvas', role: 'application', 'aria-label': 'خريطة حقيقية للإسكندرية وأبيس' })
@@ -97,6 +99,8 @@ export class RealMap {
       this.markers.set(p.id, m)
     }
     map.on('zoomend moveend', () => this.declutter())
+    map.on('dragstart', () => this.cancelFitHold())
+    for (const type of ['wheel', 'touchstart', 'pointerdown']) this.canvas.addEventListener(type, () => this.cancelFitHold(), { passive: true })
     const a = PLACES.abis_stop.mapPos
     const b = PLACES.raml_stop.mapPos
     this.route = L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#e5c34b', weight: 3, dashArray: '8 8', opacity: .9 }).addTo(map)
@@ -184,6 +188,10 @@ export class RealMap {
   private fit(): boolean {
     const map = this.map
     if (!map) return false
+    // Leaflet ignores setView/fitBounds while a zoom animation is running (it returns as if the
+    // move happened) and then re-applies that animation's own target when it ends, which drags
+    // the map away from the player. Wait for the animation instead of fitting into it.
+    if (this.zooming()) return false
     map.invalidateSize({ pan: false, animate: false })
     const size = map.getSize()
     if (size.x <= 0 || size.y <= 0) return false
@@ -203,8 +211,44 @@ export class RealMap {
     }
     if (pts.length === 1) map.setView(pts[0], this.scope === 'focus' ? 16 : 15, { animate: false })
     else map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: this.scope === 'all' ? 12 : this.scope === 'focus' ? 17 : 16, animate: false })
+    const center = map.getCenter()
+    this.fitTarget = { lat: center.lat, lng: center.lng, zoom: map.getZoom() }
+    this.holdFit()
     this.declutter()
     return true
+  }
+
+  /** Whether a Leaflet zoom animation is still running; its end re-applies its own view. */
+  private zooming(): boolean {
+    return this.map?.getPane('mapPane')?.classList.contains('leaflet-zoom-anim') === true
+  }
+
+  /** A zoom animation started before the tab was left can still land after the fit and move the
+   *  view off the player. Keep the fitted view until it sticks; a real gesture cancels this. */
+  private holdFit(remaining = 40): void {
+    const map = this.map
+    const target = this.fitTarget
+    if (!map || !target) return
+    cancelAnimationFrame(this.fitHoldFrame)
+    const check = (left: number) => {
+      this.fitHoldFrame = requestAnimationFrame(() => {
+        this.fitHoldFrame = 0
+        if (this.fitTarget !== target) return
+        if (this.zooming()) { if (left > 0) check(left - 1); return }
+        const here = map.getCenter()
+        if (Math.abs(map.getZoom() - target.zoom) < 1e-3 && Math.abs(here.lat - target.lat) < 1e-6 && Math.abs(here.lng - target.lng) < 1e-6) return
+        map.setView([target.lat, target.lng], target.zoom, { animate: false })
+        this.declutter()
+        if (left > 0) check(left - 1)
+      })
+    }
+    check(remaining)
+  }
+
+  private cancelFitHold(): void {
+    this.fitTarget = undefined
+    cancelAnimationFrame(this.fitHoldFrame)
+    this.fitHoldFrame = 0
   }
 
   /** Retry while the tab's layout is settling; never fit a zero-sized, hidden Leaflet container. */
