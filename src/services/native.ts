@@ -42,6 +42,28 @@ export function onBackButton(handler: () => boolean): void {
   }).catch(() => undefined)
 }
 
+type AppStatePlugin = {
+  addListener: (
+    eventName: 'appStateChange',
+    listenerFunc: (state: { isActive: boolean }) => void,
+  ) => Promise<{ remove: () => Promise<void> }>
+}
+
+/**
+ * Mirror the native app pause/resume cycle. The WebView does not always fire
+ * `visibilitychange` when Android sends the app to the background, so the native signal is what
+ * reliably holds audio there. On web this intentionally does nothing.
+ */
+export function onAppStateChange(handler: (isActive: boolean) => void): void {
+  if (!isNative()) return
+  void import('@capacitor/app').then(async ({ App }) => {
+    const plugin = App as unknown as AppStatePlugin
+    await plugin.addListener('appStateChange', (state) => {
+      try { handler(state.isActive === true) } catch { /* ignore */ }
+    })
+  }).catch(() => undefined)
+}
+
 /** Trigger a semantic haptic; native failures and unsupported web APIs are always ignored. */
 export function haptic(kind: 'light' | 'medium' | 'success' | 'warning' | 'error'): void {
   if (isNative()) {
