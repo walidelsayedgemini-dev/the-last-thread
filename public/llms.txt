@@ -1,0 +1,9 @@
+# الخيط الأخير — The Last Thread
+
+لعبة تحقيق نوار عربية ثنائية الأبعاد تدور في قرية أبيس بالإسكندرية. تلعب دور محقق يجمع الأدلة، يفحص المواقع، يستجوب الشهود، ويربط الخيوط الحمراء لكشف مصير الخال محمود.
+
+The Last Thread is a 2D Arabic noir investigation game set in Abis village and Alexandria, Egypt. The player gathers evidence, inspects locations, interviews witnesses, and connects red threads to uncover what happened to the protagonist's uncle.
+
+## Links
+- [Game](https://walidelsayedgemini-dev.github.io/the-last-thread/)
+- [Privacy policy](https://walidelsayedgemini-dev.github.io/the-last-thread/privacy.html)
