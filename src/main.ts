@@ -28,7 +28,7 @@ import { rootFontSize, SettingsStore, type Settings } from './engine/save'
 import { Session } from './game/session'
 import { buildReturnSummary } from './game/returnSummary'
 import { captureAtlasTitleLabels, markAtlasTitleActive, readTitleResume, saveStoryTitleResume, storyHasStarted, type TitleResume } from './game/menuResume'
-import { haptic, onBackButton } from './services/native'
+import { haptic, onAppStateChange, onBackButton } from './services/native'
 import { EventsDb, JsonUrlProvider } from './services/eventsDb'
 import { voicePath } from './data/voice'
 import { HintService, RemoteChatProvider } from './services/hints'
@@ -801,10 +801,26 @@ async function boot(): Promise<void> {
     else if (event.code === 'KeyM') { event.preventDefault(); investigation.setTab('map') }
     else if (event.code === 'KeyJ') { event.preventDefault(); caseFile.show(session!, 'objectives') }
   })
+  function holdAudioForBackground(): void {
+    if (paused) return
+    if (active) { pause(); return }
+    // Title, atlas and the other non-game screens keep music but run no ambience bed: hold the
+    // music element too, so leaving the app never leaves a track playing behind it.
+    audio.holdMusic()
+  }
+
+  function restoreAudioFromBackground(): void {
+    if (paused) return
+    if (active) { audio.resumeAll(); return }
+    audio.releaseMusic()
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (active && !paused) pause() }
-    else if (active && !paused) audio.resumeAll()
+    if (document.hidden) holdAudioForBackground()
+    else restoreAudioFromBackground()
   })
+  // A Capacitor WebView can send the app to the background without a visibilitychange event.
+  onAppStateChange((isActive) => { if (isActive) restoreAudioFromBackground(); else holdAudioForBackground() })
   // Android back button: close the innermost layer first; returning false minimises the app.
   onBackButton(() => {
     if (atlasOpen) { document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', {cancelable: true})); return true }

@@ -143,4 +143,32 @@ describe('music source selection and lifecycle', () => {
     expect(elements[0]!.removeAttribute).toHaveBeenCalledWith('src')
     expect(elements[0]!.load).toHaveBeenCalledOnce()
   })
+
+  it('holds and restores menu music without touching the ambience bed', () => {
+    const { audio, elements } = makeFixture()
+    audio.playMusic('https://game.test/audio/title.mp3', { fade: 0 })
+    expect(elements[0]!.paused).toBe(false)
+
+    // Leaving the app on the title screen: the track stops, nothing else changes.
+    audio.holdMusic()
+    expect(elements[0]!.pause).toHaveBeenCalledOnce()
+    expect(elements[0]!.paused).toBe(true)
+
+    // Coming back: the same track resumes instead of a new element being created.
+    audio.releaseMusic()
+    expect(elements).toHaveLength(1)
+    expect(elements[0]!.play).toHaveBeenCalledTimes(2)
+    expect(elements[0]!.paused).toBe(false)
+  })
+
+  it('keeps a full pauseAll hold in charge when music-only holds overlap it', () => {
+    const { audio, elements } = makeFixture()
+    audio.playMusic('https://game.test/audio/title.mp3', { fade: 0 })
+    audio.pauseAll()
+    expect(elements[0]!.paused).toBe(true)
+
+    // A stray release must not bring sound back while the game is paused.
+    audio.releaseMusic()
+    expect(elements[0]!.paused).toBe(true)
+  })
 })

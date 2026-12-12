@@ -334,6 +334,21 @@ export class Audio {
     this.startAmbience()
   }
 
+  /**
+   * Hold only the music element, for screens that play a track but run no ambience bed (title,
+   * atlas). `pauseAll()` stays the owner of the full hold; `releaseMusic()` restores this one.
+   */
+  holdMusic(): void {
+    if (!this.music) return
+    try { this.music.element.pause() } catch { /* already paused */ }
+  }
+
+  /** Undo `holdMusic()` by bringing back whatever track is wanted right now. */
+  releaseMusic(): void {
+    if (this.held) return
+    this.syncMusic()
+  }
+
   /** Duck the ambience and music while the browser reads a line aloud. */
   setSpeechDuck(on: boolean): void {
     if (this.speechDuck === on) return
