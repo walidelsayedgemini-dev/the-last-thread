@@ -11,6 +11,8 @@ const dirs = args.filter(a => !a.startsWith('--')).map(a => resolve(a))
 if (!dirs.length) throw Error('Pass one or more Vite production directories')
 const runs = Number(args.find(a => a.startsWith('--runs='))?.slice(7) ?? 4)
 const output = args.find(a => a.startsWith('--out='))?.slice(6)
+const route = args.find(a => a.startsWith('--route='))?.slice(8) ?? 'atlas'
+if (!['atlas','story'].includes(route)) throw Error('Expected --route=atlas or --route=story')
 if (!Number.isInteger(runs) || runs < 1) throw Error('Expected a positive --runs= value')
 const mime = { '.js':'text/javascript', '.css':'text/css', '.html':'text/html', '.svg':'image/svg+xml', '.json':'application/json', '.woff2':'font/woff2', '.webp':'image/webp', '.avif':'image/avif', '.png':'image/png', '.ogg':'audio/ogg', '.mp3':'audio/mpeg', '.jpg':'image/jpeg', '.webmanifest':'application/manifest+json' }
 const gz = new Map()
@@ -43,6 +45,7 @@ const origin = `http://127.0.0.1:${server.address().port}`
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM ?? '/usr/bin/chromium',args:['--no-sandbox']}).catch(() => chromium.launch({args:['--no-sandbox']}))
 const rows = []
 const method = { runs, viewport:'390×844 @2x', latencyMs:120, downBytesSec:200000, cpuSlowdown:3, browser:browser.version(), serviceWorkers:'blocked; cold browser context per trial', measure:'Encoded same-origin bodies observed in Resource Timing (network transfers only; no headers). Open title, wait for a 700 ms idle gap, open the atlas, wait for a second idle gap. Times: two rendering frames after visible title / first site controls. Not field measurements or LCP. Alternating build order.' }
+if (route === 'story') method.measure = 'Cold navigation to two rendering frames after the visible story intro. Press the real quick-start button as soon as the menu paints, without waiting for network idle. Alternate builds. Lab timing, not LCP.'
 
 async function trial(build, run) {
   const ctx = await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:390,height:844},deviceScaleFactor:2,locale:'ar-EG',serviceWorkers:'block'})
@@ -80,6 +83,17 @@ async function trial(build, run) {
       .map(e => ({ url:new URL(e.name).pathname, start:e.startTime, encoded:e.transferSize > 0 ? e.encodedBodySize : 0, type:e.initiatorType })))
     await page.goto(`${origin}/${build}/`, {waitUntil:'domcontentloaded'})
     await page.waitForFunction(() => window.menuPaint > 0)
+    if (route === 'story') {
+      const start = page.locator('[data-entry-action="quick-yassin"]')
+      await page.evaluate(() => document.addEventListener('click', () => { window.storyClick = performance.now() }, {once:true,capture:true}))
+      await start.click()
+      await page.locator('.shell[data-screen="intro"] #intro-story-text:visible').waitFor()
+      const metrics = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const now=performance.now(); resolve({menuMs:Math.round(window.menuPaint),storyFromNavigationMs:Math.round(now),storyFromClickMs:Math.round(now-window.storyClick)})
+      }))))
+      assert.deepEqual(errors, [])
+      const row={build,run,...metrics}; rows.push(row); console.log(`story ${run} build ${build}`,JSON.stringify(row)); return
+    }
     const entry = page.locator('[data-entry-action="atlas"]')
     await entry.waitFor()
     await quiet()
