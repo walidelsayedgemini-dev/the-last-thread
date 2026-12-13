@@ -44,6 +44,9 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Installed case stays playable offline and does not pin old online HTML
+        run: node scripts/offline-upgrade-smoke.mjs dist dist
+
       - name: Classroom server protocol and isolation
         run: npm --prefix server/classroom ci && npm --prefix server/classroom test
 
