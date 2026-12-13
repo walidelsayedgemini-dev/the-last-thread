@@ -93,9 +93,19 @@ try {
 
   const cdp = await context.newCDPSession(page)
   const dragHandle = async dy => {
-    const r = await page.locator('.inv-drawer-handle').boundingBox()
-    const x = r.x + r.width / 2
-    const y = r.y + Math.min(28, r.height / 2)
+    // Resolve geometry atomically with readiness: a queued scene render can detach
+    // a Locator's node between resolution and boundingBox's separate CDP call.
+    const point = await page.waitForFunction(() => {
+      const handle = document.querySelector('.inv-drawer-handle')
+      if (!handle || handle.closest('[inert], [hidden]')) return false
+      const r = handle.getBoundingClientRect()
+      if (!r.width || !r.height || getComputedStyle(handle).touchAction !== 'none') return false
+      const x = r.x + r.width / 2
+      const y = r.y + Math.min(28, r.height / 2)
+      return handle.contains(document.elementFromPoint(x, y)) && { x, y }
+    }, null, { timeout: 5000 })
+    const { x, y } = await point.jsonValue()
+    await point.dispose()
     if (process.env.DEBUG_UI) console.log('drawer input', await page.evaluate(({ x, y }) => {
       const handle = document.querySelector('.inv-drawer-handle')
       window.__drawerEvents = []
@@ -111,13 +121,15 @@ try {
     await page.waitForTimeout(400)
     if (process.env.DEBUG_UI) console.log('drawer events', await page.evaluate(() => window.__drawerEvents))
   }
-  // Chromium may expose the pre-modal computed style until the resumed scene gets its next layout.
-  // Wait for the real interactive state, then still verify both the CSS contract and actual touch swipes.
-  await page.waitForFunction(() => {
+  // Closing dialogue schedules a scene render that can replace the handle. Assert the
+  // polled readiness result itself, not a second style read on a newly mounted handle.
+  // The real touch swipes below independently verify the current handle's behavior.
+  const drawerGestureReady = await page.waitForFunction(() => {
     const handle = document.querySelector('.inv-drawer-handle')
-    return handle && !handle.closest('[inert]') && handle.getBoundingClientRect().width > 0 && getComputedStyle(handle).touchAction === 'none'
+    return Boolean(handle && !handle.closest('[inert]') && handle.getBoundingClientRect().width > 0 && getComputedStyle(handle).touchAction === 'none')
   }, null, { timeout: 5000 })
-  check(await page.locator('.inv-drawer-handle').evaluate(el => getComputedStyle(el).touchAction === 'none'), 'drawer handle owns the drag gesture instead of browser scrolling')
+  check(await drawerGestureReady.jsonValue() === true, 'drawer handle owns the drag gesture instead of browser scrolling')
+  await drawerGestureReady.dispose()
   await dragHandle(-160)
   check(await page.locator('.inv-drawer').evaluate(el => el.classList.contains('open')), 'real touch swipe opens the drawer')
   check(await page.locator('.inv-drawer-handle').getAttribute('aria-expanded') === 'true', 'drawer exposes expanded state')
