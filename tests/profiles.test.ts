@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PROFILES, PROGRESS_VERSION, ProfileService, migrate, newProgress } from '../src/services/profiles'
+import { MAX_PROFILE_IMPORT_BYTES, MAX_PROFILE_IMPORT_CHARS, MAX_PROFILES, PROGRESS_VERSION, ProfileService, migrate, newProgress } from '../src/services/profiles'
 import { MemoryStorage } from '../src/services/storage'
 import { freshExpedition } from '../src/expansion/progress'
 
@@ -85,9 +85,81 @@ describe('profile infrastructure', () => {
     expect(Object.getPrototypeOf(migrated.expedition?.attempts)).toBeNull()
   })
 
+  it('keeps the complete finite expansion and classic case history within migration caps', () => {
+    const places = Array.from({ length: 500 }, (_, index) => {
+      const episode = Math.floor(index / 100) + 1
+      const place = (index % 100) + 1
+      return `exp0${episode}-p${String(place).padStart(3, '0')}`
+    })
+    const cases = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`case${String(index + 1).padStart(2, '0')}`, {
+      flags: [], evidence: [], deductions: [], hotspots: [], seenChoices: [], reviewedEvidence: [], threads: [], caseLog: [],
+    }]))
+    const migrated = migrate({
+      ...newProgress('story'),
+      caseId: 'case01',
+      cases,
+      expedition: {
+        visited: places, solved: places, skipped: [], assisted: [],
+        letters: ['exp01', 'exp02', 'exp03', 'exp04', 'exp05'],
+        completed: ['exp01', 'exp02', 'exp03', 'exp04', 'exp05'],
+        attempts: Object.fromEntries(places.map(id => [id, 1])),
+        hints: Object.fromEntries(places.map(id => [id, 2])),
+        bookmarks: Object.fromEntries(['exp01', 'exp02', 'exp03', 'exp04', 'exp05'].map((id, index) => [id, places[index * 100]])),
+        decisions: Object.fromEntries(['exp01', 'exp02', 'exp03', 'exp04', 'exp05'].map(id => [id, 'future-finite-choice'])),
+        threadBoards: {}, threadMail: [], updatedAt: 1,
+      },
+    })
+    expect(migrated.cases && Object.keys(migrated.cases)).toHaveLength(100)
+    expect(migrated.expedition?.visited).toHaveLength(500)
+    expect(migrated.expedition?.solved).toHaveLength(500)
+    expect(Object.keys(migrated.expedition?.attempts ?? {})).toHaveLength(500)
+    expect(migrated.expedition?.completed).toEqual(['exp01', 'exp02', 'exp03', 'exp04', 'exp05'])
+    expect(migrated.expedition?.decisions.exp01).toBe('future-finite-choice')
+  })
+
+  it('preserves realistic epoch-minute cooldown markers during migration', () => {
+    const epochMinute = 30_000_000
+    const migrated = migrate({
+      mode: 'realistic',
+      case: { flags: [], evidence: [], deductions: [], hotspots: [], seenChoices: [], offended: [{ character: 'hassan', untilEvidence: 1, untilMinute: epochMinute }] },
+    })
+    expect(migrated.case.offended?.[0]?.untilMinute).toBe(epochMinute)
+  })
+
   it('does not create a ghost save for a missing profile', () => {
     const profiles = service()
     expect(profiles.saveExpedition('deleted-profile', freshExpedition())).toBe(false)
     expect(profiles.list()).toHaveLength(0)
+  })
+
+  it('rejects malformed and oversized imports before touching the current profile', () => {
+    const profiles = service()
+    const current = profiles.create({ name: 'الحالي' }, 'story')
+    current.progress.case.flags.push('keep-current')
+    profiles.save(current.progress)
+    const before = profiles.exportProfile(current.id)
+
+    const malformed = JSON.stringify({
+      app: 'the-last-thread',
+      profile: { avatar: {}, progress: {}, inert: { note: 'not gameplay data' } },
+    })
+    expect(() => profiles.importProfile(malformed)).toThrow('ليس ملف حفظ')
+    expect(profiles.list()).toHaveLength(1)
+    expect(profiles.active?.id).toBe(current.id)
+    expect(profiles.exportProfile(current.id)).toBe(before)
+
+    const oversized = JSON.stringify({
+      app: 'the-last-thread',
+      profile: { avatar: current.avatar, progress: { ...current.progress, inert: 'x'.repeat(MAX_PROFILE_IMPORT_CHARS) } },
+    })
+    expect(() => profiles.importProfile(oversized)).toThrow('كبير جداً')
+    expect(profiles.list()).toHaveLength(1)
+    expect(profiles.active?.id).toBe(current.id)
+    expect(profiles.exportProfile(current.id)).toBe(before)
+  })
+
+  it('publishes one byte ceiling for both browser preflight and text parsing', () => {
+    expect(MAX_PROFILE_IMPORT_BYTES).toBe(MAX_PROFILE_IMPORT_CHARS)
+    expect(MAX_PROFILE_IMPORT_BYTES).toBe(1_000_000)
   })
 })

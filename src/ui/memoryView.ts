@@ -1,11 +1,11 @@
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
 import '../styles/memory.css'
 import { arabicDigits } from '../core/clock'
 import { MemoryCampaign } from '../core/memoryCampaign'
 import { MAIN_STORIES, MEMORY_CHAPTERS, MEMORY_PEOPLE, MEMORY_PLACES, NETWORKS, PHASES, REGIONS, YEARS, relatedChapters, type MemoryChapter, type MemoryPlace, type MemoryWitness } from '../data/memoryWorld'
 import type { StorageAdapter } from '../services/storage'
 import { h, setChildren } from './dom'
+import { archiveMapPoints, MemoryMap } from './memoryMap'
+import { LiveMemoryMap } from './memoryMapLive'
 import { createMemorySceneFigure } from './memoryScene'
 
 type Page = 'scene' | 'map' | 'timeline' | 'people' | 'networks'
@@ -35,7 +35,9 @@ export class MemoryView {
   private past = false
   private mapRegion = 0
   private mapQuery = ''
-  private archiveMap?: L.Map
+  private archiveMap?: MemoryMap | LiveMemoryMap
+  private mapMode: 'offline' | 'live' = 'offline'
+  private mapFeedback = ''
   private mapDistrict: 'all' | 'abis' | 'alex' = 'all'
   private timelinePhase = 0
   private selectedWitness?: number
@@ -47,7 +49,7 @@ export class MemoryView {
     this.timelinePhase = this.place.phase
     this.el.addEventListener('close', () => {
       if (this.open) return
-      this.archiveMap?.remove()
+      this.archiveMap?.destroy()
       this.archiveMap = undefined
     })
     this.el.append(h('header', { class: 'memory-head' }, h('div', null, this.heading, this.progress),
@@ -72,9 +74,17 @@ export class MemoryView {
   private selectPage(page: Page): void {
     this.page = page
     this.feedback = ''
+    if (page !== 'map') this.mapFeedback = ''
     this.selectedWitness = undefined
     this.render(true)
     this.nav.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus()
+  }
+  private selectMapMode(mode: 'offline' | 'live'): void {
+    if (this.mapMode === mode) return
+    this.mapMode = mode
+    this.mapFeedback = ''
+    this.render()
+    this.content.querySelector<HTMLButtonElement>(`[data-map-mode="${mode}"]`)?.focus()
   }
   private visit(place: MemoryPlace, past = false): void {
     this.campaign.visit(place)
@@ -85,7 +95,7 @@ export class MemoryView {
     this.announcement.textContent = place.title
   }
   private render(resetScroll = false): void {
-    this.archiveMap?.remove()
+    this.archiveMap?.destroy()
     this.archiveMap = undefined
     const game = this.campaign
     this.progress.textContent = `${arabicDigits(game.clueCount)} / ${arabicDigits(MEMORY_PLACES.length)} دليل · ${arabicDigits(game.witnessCount)} / ${arabicDigits(MEMORY_PEOPLE.length)} شهادة · ${arabicDigits(game.confirmedCount)} / ${arabicDigits(MEMORY_CHAPTERS.length)} واقعة (٥٠٠ أبيس + ٥٠٠ الإسكندرية)`
@@ -175,7 +185,6 @@ export class MemoryView {
     return `${REGIONS[chapter.region][2]} ${PHASES[chapter.phase].clue}`
   }
   private map(): HTMLElement {
-    const canvas = h('div', { class: 'memory-map-canvas', 'aria-label': 'خريطة مناطق الأرشيف' })
     const status = h('p', { class: 'memory-note', role: 'status' })
     const regionSelect = h('select', { id: 'memory-region', onchange: () => selectRegion(Number(regionSelect.value)) })
     const details = h('section', { class: 'memory-map-details', 'aria-label': 'مواقع المنطقة' })
@@ -203,17 +212,8 @@ export class MemoryView {
 
     let matchingPlaces: MemoryPlace[] = []
     let visibleResults = 24
-    const map = L.map(canvas, { scrollWheelZoom: false, zoomControl: false, zoomAnimation: false, fadeAnimation: false, maxZoom: 19 })
-    this.archiveMap = map
-    map.setView([31.19, 29.96], 12, { animate: false })
-    const tileMessage = h('p', { class: 'memory-note', role: 'status', hidden: true }, 'خلفية الشوارع مش متاحة حاليًا. تقدر تستخدم علامات المناطق والبحث.')
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>',
-      maxZoom: 19,
-    }).on('tileerror', () => { tileMessage.hidden = false })
-      .on('tileload', () => { tileMessage.hidden = true }).addTo(map)
-    const markers = L.layerGroup().addTo(map)
-    const positions = (i: number): L.LatLngTuple => [REGIONS[i][7], REGIONS[i][8]]
+    let map: MemoryMap | LiveMemoryMap
+    this.archiveMap = undefined
     const placeButton = (place: MemoryPlace, showRegion = false) => this.button(
       `${this.campaign.identified(place) ? '✓ ' : ''}${place.site[0]}${showRegion ? ` · ${REGIONS[place.region][0]} · ${yearLabel(place.phase)}` : ''}`,
       () => this.visit(place), 'memory-quiet',
@@ -240,17 +240,22 @@ export class MemoryView {
       })))
     }
     const selectRegion = (i: number) => {
+      if (!matchingPlaces.some(place => place.region === i)) return
       this.mapRegion = i
       regionSelect.value = String(i)
-      markers.eachLayer(layer => {
-        const marker = layer as L.Marker
-        const selected = marker.getLatLng().equals(positions(i))
-        marker.getElement()?.setAttribute('aria-pressed', String(selected))
-        marker.setZIndexOffset(selected ? 1000 : 0)
-      })
+      map.update(archiveMapPoints().filter(point => matchingPlaces.some(place => place.region === point.region)), i)
       showRegion()
-      map.panTo(positions(i), { animate: false })
     }
+    const mapUnavailable = () => {
+      if (this.mapMode !== 'live') return
+      this.mapMode = 'offline'
+      this.mapFeedback = 'خلفية الشوارع غير متاحة الآن؛ رجعت تلقائيًا إلى لوحة الأرشيف. البحث والنطاق والمنطقة المختارة محفوظة.'
+      this.render()
+    }
+    map = this.mapMode === 'live'
+      ? new LiveMemoryMap({ onSelect: selectRegion, onUnavailable: mapUnavailable })
+      : new MemoryMap({ onSelect: selectRegion })
+    this.archiveMap = map
     const refresh = () => {
       const words = normalizeMapName(this.mapQuery).split(' ').filter(Boolean)
       matchingPlaces = MAP_INDEX.filter(({ place, name }) => {
@@ -260,53 +265,55 @@ export class MemoryView {
       }).map(({ place }) => place)
       const regions = [...new Set(matchingPlaces.map(place => place.region))]
       const activeRegion = regions.includes(this.mapRegion) ? this.mapRegion : regions[0]
-      markers.clearLayers()
       regionSelect.disabled = !regions.length
       setChildren(regionSelect, regions.length ? regions.map(i => h('option', { value: i, selected: i === activeRegion }, REGIONS[i][0]))
         : h('option', null, 'مفيش مناطق مطابقة'))
-      for (const i of regions) {
-        const title = REGIONS[i][0]
-        const marker = L.marker(positions(i), {
-          title, alt: title,
-          icon: L.divIcon({ className: 'memory-map-pin', iconSize: [44, 44], iconAnchor: [22, 22] }),
-          zIndexOffset: i === activeRegion ? 1000 : 0,
-        }).bindTooltip(title).on('click', () => selectRegion(i)).addTo(markers)
-        const pin = marker.getElement()
-        pin?.setAttribute('aria-label', title)
-        pin?.setAttribute('aria-pressed', String(i === activeRegion))
-        pin?.addEventListener('keydown', event => {
-          if (event.key !== ' ') return
-          event.preventDefault()
-          selectRegion(i)
-        })
-      }
-      if (activeRegion === undefined) {
-        details.replaceChildren()
-      } else {
-        this.mapRegion = activeRegion
-        showRegion()
-        map.invalidateSize({ pan: false })
-        map.fitBounds(L.latLngBounds(regions.map(positions)), { padding: [28, 28], maxZoom: 15, animate: false })
-      }
+      this.mapRegion = activeRegion ?? this.mapRegion
+      map.update(archiveMapPoints().filter(point => regions.includes(point.region)), activeRegion)
+      if (activeRegion === undefined) details.replaceChildren()
+      else showRegion()
       status.textContent = matchingPlaces.length
         ? `${arabicDigits(matchingPlaces.length)} موقع في ${arabicDigits(regions.length)} منطقة`
         : 'مفيش مواقع بالاسم ده. جرّب اسم تاني أو غيّر النطاق.'
       renderResults()
     }
+    const mapModes = (['offline', 'live'] as const).map(mode => this.button(
+      mode === 'offline' ? 'لوحة الأرشيف' : 'الشوارع',
+      () => this.selectMapMode(mode),
+      'memory-quiet memory-map-mode-button',
+      { 'aria-pressed': String(this.mapMode === mode), 'data-map-mode': mode },
+    ))
     const screen = h('section', { class: 'memory-map' },
-      h('h3', null, 'خريطة أبيس والإسكندرية'),
-      h('p', { class: 'memory-note' }, 'كل علامة بتفتح مواقع المنطقة عبر السنين. العلامات تقريبية والمشاهد جزء من حكاية اللعبة.'),
-      h('div', { class: 'memory-filters' }, h('label', { for: input.id }, 'ابحث باسم المكان أو المنطقة'), input),
-      h('div', { class: 'memory-link-row', role: 'group', 'aria-label': 'نطاق البحث' }, scopeButtons),
+      h('div', { class: 'memory-map-heading' }, h('div', null,
+        h('small', null, 'لوحة المواقع · إسكندرية وأبيس'),
+        h('h3', null, 'خريطة أرشيف ياسين'),
+        h('p', { class: 'memory-note' }, this.mapMode === 'live'
+          ? 'الشوارع اختيار اختياري يحمّل خريطة جغرافية حقيقية عند الطلب؛ العلامات نفسها هي مناطق الأرشيف التقريبية.'
+          : 'لوحة أرشيفية تعمل بلا شبكة؛ العلامات مبنية على مواقع تقريبية، والخطوط والمياه رسم إرشادي لا يدّعي حدودًا مساحية.')),
+        h('span', { class: 'memory-map-stamp', 'aria-hidden': 'true' }, 'سجل المناطق')),
+      h('div', { class: 'memory-map-modes', role: 'group', 'aria-label': 'طريقة عرض الخريطة' },
+        h('span', { class: 'memory-map-mode-label' }, 'طريقة العرض'), ...mapModes),
+      this.mapFeedback && h('div', { class: 'memory-map-fallback', role: 'status' },
+        h('p', null, this.mapFeedback),
+        this.button('جرّب الشوارع مرة أخرى', () => this.selectMapMode('live'), 'memory-quiet')),
+      h('div', { class: 'memory-filters memory-map-search' }, h('label', { for: input.id }, 'ابحث باسم المكان أو المنطقة'), input),
+      h('div', { class: 'memory-link-row memory-map-scopes', role: 'group', 'aria-label': 'نطاق البحث' }, scopeButtons),
       status,
-      canvas,
-      h('div', { class: 'memory-filters' },
+      map.el,
+      h('div', { class: 'memory-filters memory-map-controls' },
         this.button('قرّب الخريطة', () => map.zoomIn(), 'memory-quiet'),
         this.button('بعّد الخريطة', () => map.zoomOut(), 'memory-quiet'),
-        h('label', { for: regionSelect.id }, 'المنطقة'), regionSelect),
-      tileMessage, results, more, details,
+        this.button('رجّع العرض', () => map.resetView(), 'memory-quiet'),
+        h('label', { for: regionSelect.id, class: 'memory-map-region-field' }, 'المنطقة', regionSelect)),
+      h('p', { class: 'memory-map-legend' }, this.mapMode === 'offline'
+        ? 'الرقم على الختم هو عدد المناطق المتقاربة. اضغط عليه واختار منطقة؛ الختم الأحمر فيه اختيارك الحالي.'
+        : 'كل علامة بتحدد مركز منطقة تقريبي. اختار من قائمة المناطق لو العلامات قريبة من بعض.'),
+      h('p', { class: 'memory-map-attribution' }, 'مرجع جغرافي عام · ',
+        h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap'),
+        ' · المشاهد والممرات الداخلية متخيّلة لخدمة الحكاية.'),
+      results, more, details,
     )
-    requestAnimationFrame(() => { if (this.archiveMap === map && canvas.isConnected) refresh() })
+    requestAnimationFrame(() => { if (this.archiveMap === map && map.el.isConnected) refresh() })
     return screen
   }
 

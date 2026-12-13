@@ -208,4 +208,74 @@ describe('service worker runtime asset cache', () => {
     expect(await dispatch()).toBe(offlineResponse)
     expect(fetch).toHaveBeenCalledOnce()
   })
+
+  it('prefers fresh ordinary HTML online, then falls back to the complete legacy pack offline', async () => {
+    const listeners = new Map<string, (event: any) => void>()
+    const htmlUrl = 'https://game.test/play/ordinary.html'
+    const statusUrl = 'https://game.test/play/__ltt_offline_pack_status__/case01'
+    const packEntries = new Map([
+      [htmlUrl, new Response('old-pack-html', { status: 200 })],
+      [statusUrl, new Response(JSON.stringify({ caseId: 'case01', count: 1, assets: [htmlUrl] }), { status: 200 })],
+    ])
+    const cacheEntries = new Map<string, Map<string, Response>>([
+      ['ltt-offline-pack-v1-case01-old', packEntries],
+    ])
+    const caches = {
+      open: vi.fn(async (name: string) => {
+        let entries = cacheEntries.get(name)
+        if (!entries) cacheEntries.set(name, entries = new Map())
+        return {
+          match: async (request: Request) => entries!.get(new Request(request).url)?.clone(),
+          put: async (request: Request, response: Response) => { entries!.set(new Request(request).url, response.clone()) },
+          keys: async () => [...entries!.keys()].map(url => new Request(url)),
+        }
+      }),
+      keys: vi.fn(async () => [...cacheEntries.keys()]),
+      delete: vi.fn(async () => true),
+    }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('fresh-security-update', { status: 200 }))
+      .mockRejectedValueOnce(new Error('offline'))
+    const self = {
+      location: { origin: 'https://game.test' },
+      registration: { scope: 'https://game.test/play/' },
+      addEventListener: (type: string, callback: (event: any) => void) => listeners.set(type, callback),
+      skipWaiting: vi.fn(async () => undefined),
+    }
+    runInNewContext(workerSource, { self, caches, fetch, URL, Request, Response, Headers })
+    const request = new Request(htmlUrl, { headers: { accept: 'text/html' } })
+    const dispatch = async (): Promise<Response> => {
+      let response: Promise<Response> | undefined
+      listeners.get('fetch')!({ request, respondWith: (value: Promise<Response>) => { response = value } })
+      return response!
+    }
+
+    expect(await (await dispatch()).text()).toBe('fresh-security-update')
+    expect(await (await dispatch()).text()).toBe('old-pack-html')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not intercept a sibling project path outside the registration scope', async () => {
+    const listeners = new Map<string, (event: any) => void>()
+    const fetch = vi.fn(async () => new Response('network'))
+    const caches = {
+      open: vi.fn(async () => ({ match: vi.fn(async () => undefined), put: vi.fn(async () => undefined) })),
+      keys: vi.fn(async () => ['sibling-project-cache']),
+      delete: vi.fn(async () => true),
+    }
+    const self = {
+      location: { origin: 'https://game.test' },
+      registration: { scope: 'https://game.test/play/' },
+      addEventListener: (type: string, callback: (event: any) => void) => listeners.set(type, callback),
+      skipWaiting: vi.fn(async () => undefined),
+    }
+    runInNewContext(workerSource, { self, caches, fetch, URL, Request, Response, Headers })
+    let responded = false
+    listeners.get('fetch')!({
+      request: new Request('https://game.test/sibling/ordinary.html', { headers: { accept: 'text/html' } }),
+      respondWith: () => { responded = true },
+    })
+    expect(responded).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

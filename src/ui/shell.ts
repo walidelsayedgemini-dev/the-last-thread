@@ -15,7 +15,7 @@ import type { Settings, SettingsStore } from '../engine/save'
 import { ACHIEVEMENTS, getAchievement } from '../game/achievements'
 import type { TitleResume } from '../game/menuResume'
 import type { Session } from '../game/session'
-import { HOMES, MAX_PROFILES, type Avatar, type Profile, type ProfileService } from '../services/profiles'
+import { HOMES, MAX_PROFILE_IMPORT_BYTES, PROFILE_IMPORT_TOO_LARGE_MESSAGE, MAX_PROFILES, type Avatar, type Profile, type ProfileService } from '../services/profiles'
 import '../styles/entry-refine.css'
 import '../styles/title-shell.css'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
@@ -297,6 +297,10 @@ export class Shell {
   private async importFile(e: Event): Promise<void> {
     const f = (e.target as HTMLInputElement).files?.[0]
     if (!f) return
+    if (f.size > MAX_PROFILE_IMPORT_BYTES) {
+      alert(PROFILE_IMPORT_TOO_LARGE_MESSAGE)
+      return
+    }
     try {
       this.s.profiles.importProfile(await f.text())
       this.go('profiles', this.back)

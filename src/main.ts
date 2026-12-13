@@ -15,6 +15,13 @@ import { downloadOfflinePack, getOfflinePackStatus, offlinePackFailureReason } f
 import { saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
 import { Shell } from './ui/shell'
 
+// Register from the bundled module instead of allowing an inline script on every page.
+if (import.meta.env.PROD && !('Capacitor' in window) && window.isSecureContext && 'serviceWorker' in navigator) {
+  const register = () => { void navigator.serviceWorker.register('./sw.js').catch(() => undefined) }
+  if (document.readyState === 'complete') register()
+  else window.addEventListener('load', register, { once: true })
+}
+
 const TITLE_MUSIC = new URL('audio/title.mp3', document.baseURI).href
 
 type AtlasState = {
