@@ -18,7 +18,7 @@ export class AtlasEngine {
   private readonly inspections = new Set<string>()
   private readonly discussions = new Set<string>()
   private readonly key: string
-  private readonly catalog: ReadonlyMap<string, AtlasChapter>
+  private readonly catalog: Map<string, AtlasChapter>
   constructor(private readonly chapters: readonly AtlasChapter[], slot: string, private readonly store: StorageAdapter & {readonly isDegraded?: boolean}) {
     if (!chapters.length) throw new Error('دفتر الأثر غير متاح')
     this.key = atlasStorageKey(slot)
@@ -42,6 +42,8 @@ export class AtlasEngine {
     try { for (const id of uniqStrings(JSON.parse(store.get(this.key + '.inspections') ?? '[]'))) if (visited.includes(id)) this.inspections.add(id) } catch { /* optional field notes */ }
     try { for (const id of uniqStrings(JSON.parse(store.get(this.key + '.discussions') ?? '[]'))) if (this.inspections.has(id)) this.discussions.add(id) } catch { /* optional field notes */ }
   }
+  /** Install a full authored chapter after its JSON chunk has been requested. */
+  registerChapter(chapter: AtlasChapter): void { this.catalog.set(chapter.id, chapter) }
   get persistent(): boolean { return !this.store.isDegraded }
   private save(): void { this.store.set(this.key, JSON.stringify(this.state)) }
   isUnlocked(id: string): boolean {

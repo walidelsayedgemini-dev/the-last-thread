@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { chapters, keySites } from '../src/atlas/content'
+import { chapterManifest } from '../src/atlas/runtimeContent'
 import { AtlasEngine } from '../src/atlas/engine'
 import { MemoryStorage } from '../src/services/storage'
 import { PLACE_LIST } from '../src/data/places'
 const spots = chapters.flatMap(c => c.locations)
 
 describe('دفتر الأثر — shipping season integrity', () => {
+  it('keeps lazy rail metadata identical to the authored chapter files', () => {
+    expect(chapterManifest).toEqual(chapters.map(({ id, title, district, locations }) => ({
+      id, title, district, locationCount: locations.length,
+    })))
+  })
+
   it('ships ten ordered chapter files, two hundred original places and no copied scene/event/evidence/puzzle', () => {
     expect(chapters.map(c=>c.id)).toEqual(Array.from({length:10},(_,i)=>`ch${String(i+1).padStart(2,'0')}`))
     expect(spots).toHaveLength(200)

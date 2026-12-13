@@ -2,7 +2,7 @@ import './atlas.css'
 import './lead-actions.css'
 import './chapterIdentity.css'
 import { chapterStamp, visitState, chapterMark } from './chapterIdentity'
-import { chapters, type AtlasChapter, type AtlasLocation } from './content'
+import { chapters, type AtlasChapter, type AtlasLocation } from './runtimeContent'
 import { createDesk, evidenceThumb } from './evidenceDesk'
 import { makeExhibit } from './exhibits'
 import { focusAtlasConclusion, focusAtlasSites, keySiteAction } from './leadActions'
@@ -80,13 +80,17 @@ function firstChapter(): AtlasChapter | undefined {
   return chapters[0]
 }
 
-export function openAtlas(opts: AtlasOpts): void {
+export async function openAtlas(opts: AtlasOpts): Promise<void> {
   const existing = document.querySelector<HTMLDialogElement>('[data-atlas-root]')
   if (existing) {
     existing.querySelector<HTMLButtonElement>('[data-atlas="close"]')?.focus()
     return
   }
   const run = new AtlasRun(opts.slot)
+  // A saved later chapter is a lazy request too. Keep a failed open retryable on the next attempt;
+  // the caller historically treats opening as fire-and-forget, so do not leak a rejected promise.
+  try { await run.loadChapter(run.state.chapterId) } catch { return }
+  if (document.querySelector('[data-atlas-root]')) return
   const view = new AtlasOverlay(run, opts)
   view.open()
 }
@@ -121,6 +125,7 @@ class AtlasOverlay {
   private feedbackKind: 'good' | 'bad' | 'note' = 'note'
   private firstSiteHint = false
   private didClose = false
+  private chapterSelectionRequest = 0
   private readonly keySites = new Set<string>()
   private readonly closeHandler: () => void
 
@@ -786,8 +791,11 @@ class AtlasOverlay {
     return box
   }
 
-  private selectChapter(id: string): void {
+  private async selectChapter(id: string): Promise<void> {
     if (!this.chapterUnlocked(id)) return
+    const requestId = ++this.chapterSelectionRequest
+    try { await this.run.loadChapter(id) } catch { return }
+    if (this.didClose || requestId !== this.chapterSelectionRequest) return
     this.run.openChapter(id)
     this.selectedChapterId = id
     this.selectedPlaceId = null
