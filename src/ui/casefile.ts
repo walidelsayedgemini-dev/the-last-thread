@@ -4,7 +4,7 @@
  */
 import { formatClock, formatDate, formatDateTime, arabicDigits } from '../core/clock'
 import { PLACES } from '../data/places'
-import type { Deduction, DeductionId, Evidence, EvidenceId, EventKind } from '../data/types'
+import type { Deduction, DeductionId, Evidence, EvidenceId, EventKind, Objective } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Session } from '../game/session'
 import type { EventsDb } from '../services/eventsDb'
@@ -15,6 +15,7 @@ import type { LetterView } from './letterView'
 import { onSwipe, type LensView } from './extras'
 import type { StoryDirector } from './storyView'
 import { CHARACTER_ART, EVIDENCE_ART } from './visualAssets'
+import { matchesEvidenceSearch } from './fileSearch'
 
 type Tab = 'letters' | 'evidence' | 'people' | 'objectives' | 'board' | 'journal' | 'organizer' | 'life' | 'map' | 'calendar'
 type LifeView = 'paths' | 'yassin' | 'mahmoud' | 'alex'
@@ -44,12 +45,14 @@ export type CaseFileDeps = {
   onClose: () => void
   onAccused: (result: 'ok' | 'wrong-culprit' | 'wrong-motive' | 'locked') => void
   onEvidenceReviewed: (id: EvidenceId) => void
+  onObjective: (objective: Objective) => void
 }
 
 export class CaseFileView {
   readonly el: HTMLElement
   private readonly pageEl: HTMLElement
   private readonly tabsEl: HTMLElement
+  private readonly sectionSelect: HTMLSelectElement
   private session?: Session
   private tab: Tab = 'board'
   private selected?: EvidenceId
@@ -69,19 +72,34 @@ export class CaseFileView {
   private evidenceFilter: EvidenceFilter = 'all'
   private expandedEvidence?: EvidenceId
   private readonly reviewedEvidence = new Set<EvidenceId>()
+  private evidenceQuery = ''
+  private journalChapter = 'all'
 
   constructor(private readonly d: CaseFileDeps) {
-    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist' })
-    this.pageEl = h('div', { class: 'cf-page' })
-    this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-label': 'ملف القضية' },
+    this.tabsEl = h('nav', { class: 'cf-tabs', role: 'tablist', 'aria-label': 'أقسام ملف القضية' })
+    this.sectionSelect = h('select', { id: 'cf-section', 'aria-label': 'اختار قسم في ملف القضية', onchange: () => this.setTab(this.sectionSelect.value as Tab) })
+    this.pageEl = h('div', { class: 'cf-page', id: 'cf-page', role: 'tabpanel', tabindex: 0 })
+    this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'ملف القضية' },
       h('div', { class: 'cf-folder' },
         h('header', { class: 'cf-head' },
           h('div', { class: 'cf-stamp' }, 'سرّي'),
           h('div', { class: 'cf-title' }, h('small', { id: 'cf-chapter' }, 'ملف القضية'), h('b', { id: 'cf-case-title' }, '')),
           h('button', { class: 'cf-close', 'aria-label': 'إغلاق', onclick: () => this.close() }, '✕')),
-        this.tabsEl, this.pageEl),
+        h('div', { class: 'cf-section-nav' }, this.tabsEl,
+          h('label', { class: 'cf-mobile-sections', for: 'cf-section' }, h('span', null, 'أقسام الملف'), this.sectionSelect)), this.pageEl),
     )
     onSwipe(this.pageEl, { left: () => this.swipeTab(1), right: () => this.swipeTab(-1), ignore: t => t instanceof Element && !!t.closest('.board, .board-wall, input, textarea, select') })
+    this.tabsEl.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+      const tabs = [...this.tabsEl.querySelectorAll<HTMLButtonElement>('button')]
+      const at = tabs.indexOf(document.activeElement as HTMLButtonElement)
+      if (at < 0) return
+      event.preventDefault()
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (at + (event.key === 'ArrowLeft' ? 1 : -1) + tabs.length) % tabs.length
+      tabs[next].click()
+      this.tabsEl.querySelector<HTMLButtonElement>('.on')?.focus()
+    })
   }
 
   get open(): boolean {
@@ -93,6 +111,8 @@ export class CaseFileView {
       this.reviewedEvidence.clear()
       this.evidenceFilter = 'all'
       this.expandedEvidence = undefined
+      this.evidenceQuery = ''
+      this.journalChapter = 'all'
       this.tried.clear()
       this.selected = undefined
       this.fresh = undefined
@@ -122,13 +142,14 @@ export class CaseFileView {
 
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
+    if (e.code !== 'Escape' && e.target instanceof Element && e.target.closest('input, select, textarea')) return false
     if (e.code === 'Escape' && this.tab === 'board' && this.selected) {
       this.selected = undefined
       this.setNote('اتلغى تحديد الدليل.', 'info')
       this.render()
       return true
     }
-    if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyJ') {
+    if (e.code === 'Escape' || e.code === 'KeyJ') {
       this.close()
       return true
     }
@@ -146,6 +167,8 @@ export class CaseFileView {
   private setTab(tab: Tab): void {
     this.tab = tab
     this.render()
+    this.pageEl.scrollTop = 0
+    this.tabsEl.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   private render(): void {
@@ -154,16 +177,24 @@ export class CaseFileView {
     const chapterAt = this.d.story.chapterIndex(s)
     const chapterEl = this.el.querySelector('#cf-chapter')
     if (chapterEl) chapterEl.textContent = `الفصل ${arabicDigits(chapterAt + 1)} · ${CHAPTERS[chapterAt].title}`
-    const unread = this.tab === 'journal' ? 0 : this.d.story.unreadCount(s)
-    const mail = this.d.letters.unreadCount(s)
     const tabs = this.d.simple() ? TABS.filter(([id]) => !SIMPLE_HIDDEN.includes(id)) : TABS
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'board'
+    const focusKey = (document.activeElement as HTMLElement)?.dataset?.focusKey
+    const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
+    const unread = this.d.story.unreadCount(s)
+    const mail = this.d.letters.unreadCount(s)
     setChildren(this.tabsEl, tabs.map(([id, label]) =>
-      h('button', { class: `cf-tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.tab), onclick: () => { this.d.audio.play('ui'); this.setTab(id) } },
+      h('button', { id: `cf-tab-${id}`, class: `cf-tab${id === this.tab ? ' on' : ''}`, role: 'tab', tabindex: id === this.tab ? 0 : -1, 'data-focus-key': `tab-${id}`, 'aria-controls': 'cf-page', 'aria-selected': String(id === this.tab), onclick: () => { this.d.audio.play('ui'); this.setTab(id) } },
         label, id === 'journal' && unread > 0 && h('span', { class: 'cf-tab-badge', 'aria-label': `${arabicDigits(unread)} صفحة جديدة` }, arabicDigits(unread)),
         id === 'letters' && mail > 0 && h('span', { class: 'cf-tab-badge mail', 'aria-label': `${arabicDigits(mail)} جواب جديد` }, arabicDigits(mail)))))
-    const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
+    setChildren(this.sectionSelect, tabs.map(([id, label]) => h('option', { value: id }, label,
+      id === 'letters' && mail > 0 ? ` (${arabicDigits(mail)} جديد)` : id === 'journal' && unread > 0 ? ` (${arabicDigits(unread)} جديد)` : '')))
+    this.sectionSelect.value = this.tab
+    this.pageEl.setAttribute('aria-label', tabs.find(([id]) => id === this.tab)?.[1] ?? 'ملف القضية')
     setChildren(this.pageEl, page)
+    if (focusKey) this.el.querySelectorAll<HTMLElement>('[data-focus-key]').forEach(el => {
+      if (el.dataset.focusKey === focusKey) el.focus({ preventScroll: true })
+    })
   }
 
   // ---- Evidence -----------------------------------------------------------------------------------------------------
@@ -177,27 +208,50 @@ export class CaseFileView {
     const filters: { id: EvidenceFilter; label: string; count: number }[] = [
       { id: 'all', label: 'الكل', count: found.length },
       { id: 'new', label: 'جديد', count: fresh.length },
-      ...categories.map(kind => ({ id: kind, label: KIND_LABEL[kind], count: found.filter(e => e.kind === kind).length })),
+      ...categories.filter(kind => found.some(e => e.kind === kind)).map(kind => ({ id: kind, label: KIND_LABEL[kind], count: found.filter(e => e.kind === kind).length })),
     ]
-    const visible = found.filter(e => this.evidenceFilter === 'all'
-      || (this.evidenceFilter === 'new' ? !this.reviewedEvidence.has(e.id) : e.kind === this.evidenceFilter))
+    const results = h('div', { class: 'cf-evidence-results' })
+    const count = h('small', { class: 'cf-search-count', role: 'status', 'aria-live': 'polite' })
+    const query = h('input', { id: 'cf-evidence-search', type: 'search', placeholder: 'اسم الدليل، المكان، أو كلمة فاكرها…', autocomplete: 'off', 'data-focus-key': 'evidence-search' })
+    query.value = this.evidenceQuery
+    const reset = () => {
+      this.evidenceQuery = ''
+      this.evidenceFilter = 'all'
+      this.render()
+      this.el.querySelector<HTMLInputElement>('#cf-evidence-search')?.focus()
+    }
+    const clear = h('button', { class: 'cf-search-clear', type: 'button', 'aria-label': 'مسح كلمة البحث', onclick: () => { query.value = ''; this.evidenceQuery = ''; update(); query.focus() } }, 'مسح')
+    const update = () => {
+      const visible = found.filter(e => (this.evidenceFilter === 'all'
+        || (this.evidenceFilter === 'new' ? !this.reviewedEvidence.has(e.id) || e.id === this.expandedEvidence : e.kind === this.evidenceFilter))
+        && matchesEvidenceSearch(e, this.evidenceQuery, PLACES[e.place].name))
+      clear.hidden = !this.evidenceQuery
+      count.textContent = this.evidenceQuery || this.evidenceFilter !== 'all' ? `${arabicDigits(visible.length)} نتيجة من أدلتك` : 'افتح أي دليل لقراءة التفاصيل أو فحص الصورة.'
+      setChildren(results, found.length
+        ? visible.length ? h('div', { class: 'cf-evidence-list' }, visible.map(e => this.evidenceCard(s, e)))
+          : h('div', { class: 'cf-search-empty' }, h('b', null, 'مفيش دليل مطابق'), h('p', null, 'جرّب كلمة تانية أو ارجع لكل الأدلة اللي جمعتها.'), h('button', { class: 'cf-small-action', onclick: reset }, 'اعرض كل الأدلة'))
+        : h('p', { class: 'cf-empty' }, 'لسه ما جمعتش أي دليل. افحص المكان وكلّم الناس.'))
+    }
+    query.addEventListener('input', () => { this.evidenceQuery = query.value; update() })
+    update()
     return h('div', { class: 'cf-evidence-page' },
       h('div', { class: 'cf-evidence-toolbar' },
         h('div', { class: 'cf-evidence-summary' },
           h('b', null, `${arabicDigits(found.length)} من ${arabicDigits(all.length)} دليل`),
           h('small', null, `${arabicDigits(this.reviewedEvidence.size)} تمت مراجعته`)),
+        h('label', { class: 'cf-search-label', for: 'cf-evidence-search' }, 'دوّر في الأدلة اللي جمعتها'),
+        h('div', { class: 'cf-search-field' }, query, clear),
         h('nav', { class: 'cf-evidence-filters', 'aria-label': 'تصفية الأدلة' }, filters.map(filter =>
           h('button', {
             class: `cf-evidence-filter${this.evidenceFilter === filter.id ? ' on' : ''}`,
-            'aria-pressed': this.evidenceFilter === filter.id,
+            'aria-pressed': String(this.evidenceFilter === filter.id),
+            'data-focus-key': `filter-${filter.id}`,
             disabled: filter.id !== 'all' && filter.count === 0,
             onclick: () => { this.evidenceFilter = filter.id; this.d.audio.play('ui'); this.render() },
           }, h('span', null, filter.label), h('b', null, arabicDigits(filter.count))))),
+        count,
       ),
-      found.length
-        ? visible.length ? h('div', { class: 'cf-evidence-list' }, visible.map(e => this.evidenceCard(s, e)))
-          : h('p', { class: 'cf-empty' }, 'مفيش أدلة في التصنيف ده لسه.')
-        : h('p', { class: 'cf-empty' }, 'لسه ما جمعتش أي دليل. افحص المكان وكلّم الناس.'))
+      results)
   }
 
   private evidenceCard(s: Session, e: Evidence): HTMLElement {
@@ -208,14 +262,15 @@ export class CaseFileView {
     return h('article', { class: `ev kind-${e.kind}${reviewed ? ' reviewed' : ' unreviewed'}${expanded ? ' expanded' : ''}` },
       h('button', {
         class: 'ev-trigger',
+        'data-focus-key': `evidence-${e.id}`,
         'aria-expanded': String(expanded),
         'aria-controls': `ev-record-${e.id}`,
         onclick: () => {
+          this.expandedEvidence = expanded ? undefined : e.id
           if (!this.reviewedEvidence.has(e.id)) {
             this.reviewedEvidence.add(e.id)
             this.d.onEvidenceReviewed(e.id)
           }
-          this.expandedEvidence = expanded ? undefined : e.id
           this.d.audio.play('ui')
           this.render()
         },
@@ -237,6 +292,7 @@ export class CaseFileView {
           h('button', { class: 'ev-lens-btn', onclick: () => this.d.lens.show(art, e.title, e.summary, e.detail) }, h('span', { 'aria-hidden': true }, '🔍 '), 'افحص بالعدسة')),
         h('p', { class: 'ev-sum' }, e.summary),
         h('p', { class: 'ev-detail' }, e.detail),
+        h('button', { class: 'cf-small-action ev-board-action', onclick: () => { this.selected = e.id; this.setTab('board') } }, 'خُد الدليل للوحة الربط ←'),
         h('footer', null, at !== undefined ? `وقت العثور: ${formatDateTime(at)}` : '')))
   }
 
@@ -269,12 +325,30 @@ export class CaseFileView {
     const items = s.engine.objectives()
     const quests = this.d.story.quests(s)
     const doneCount = quests.filter(q => q.done).length
-    return h('div', { class: 'cf-list' },
-      items.map(({ objective, done }) =>
-        h('article', { class: `obj${done ? ' done' : ''}` },
-          h('span', { class: 'obj-box' }, done ? '✔' : '◻'),
-          h('div', null, h('h3', null, objective.title), h('p', null, objective.detail),
-            objective.place && h('small', null, `📍 ${PLACES[objective.place].name}`)))),
+    const pending = items.filter(item => !item.done)
+    const completed = items.filter(item => item.done)
+    const current = s.engine.currentObjective()?.id
+    const card = ({ objective, done }: typeof items[number]) =>
+      h('article', { class: `obj${done ? ' done' : ''}${objective.id === current ? ' current' : ''}`, 'aria-current': objective.id === current ? 'step' : undefined },
+        h('span', { class: 'obj-box', 'aria-hidden': true }, done ? '✔' : objective.id === current ? '⌖' : '○'),
+        h('div', { class: 'obj-copy' },
+          objective.id === current && h('small', { class: 'obj-now' }, 'الخطوة الجاية'),
+          h('h3', null, objective.title), h('p', null, objective.detail),
+          objective.place && h('small', null, `المكان: ${PLACES[objective.place].name}`),
+          !done && h('button', { class: 'cf-small-action obj-action', onclick: () => {
+            if (!objective.place) return this.setTab('board')
+            this.close()
+            this.d.onObjective(objective)
+          } }, objective.place ? 'روح للخطوة دي ←' : 'افتح لوحة الربط ←')))
+    return h('div', { class: 'cf-list cf-objectives' },
+      h('header', { class: 'cf-objectives-head' },
+        h('h2', null, 'خطة التحقيق'),
+        h('p', null, pending.length ? 'ابدأ بالخطوة الجاية، أو اتبع خيط تاني من المهام المفتوحة.' : 'خلصت كل الخطوات اللي ظهرت لحد دلوقتي.'),
+        h('span', null, `${arabicDigits(pending.length)} مفتوحة · ${arabicDigits(completed.length)} مكتملة`)),
+      pending.map(card),
+      completed.length > 0 && h('details', { class: 'cf-completed' },
+        h('summary', null, `الخطوات المكتملة (${arabicDigits(completed.length)})`),
+        h('div', { class: 'cf-completed-list' }, completed.map(card))),
       h('div', { class: 'quest-head' },
         h('h3', null, 'حكايات جانبية'),
         h('small', null, quests.length ? `${arabicDigits(doneCount)} من ${arabicDigits(quests.length)} مكتملة` : 'لسه ما ظهرتش')),
@@ -591,19 +665,26 @@ export class CaseFileView {
     const at = this.d.story.chapterIndex(s)
     const unlocked = new Set(this.d.story.unlocked(s).map(entry => entry.id))
     const fresh = new Set(JOURNAL.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
-    this.d.story.markRead(s)
-    let page = 0
-    const rail = h('ol', { class: 'chapter-rail', 'aria-label': 'فصول القضية' }, CHAPTERS.map((chapter, i) =>
-      h('li', { class: i < at ? 'done' : i === at ? 'now' : 'locked', 'aria-current': i === at ? 'step' : undefined },
-        h('span', { class: 'rail-dot', 'aria-hidden': true }, i < at ? '✔' : arabicDigits(i + 1)),
-        h('b', null, i <= at ? chapter.title : 'فصل لسه ما اتفتحش'))))
-    const sections = CHAPTERS.slice(0, at + 1).map((chapter, i) => {
+    const available = CHAPTERS.slice(0, at + 1)
+    if (!available.some(chapter => chapter.id === this.journalChapter)) this.journalChapter = 'all'
+    const shown = JOURNAL.filter(entry => unlocked.has(entry.id) && (this.journalChapter === 'all' || entry.chapter === this.journalChapter))
+    this.d.story.markRead(s, shown.map(entry => entry.id))
+    const pageNumbers = new Map(JOURNAL.filter(entry => unlocked.has(entry.id)).map((entry, i) => [entry.id, i + 1]))
+    const chapterSelect = h('select', { id: 'journal-chapter', 'data-focus-key': 'journal-chapter', onchange: () => {
+      this.journalChapter = chapterSelect.value
+      this.render()
+      this.pageEl.scrollTop = 0
+    } }, h('option', { value: 'all' }, 'كل الصفحات — الأحدث الأول'), available.map((chapter, i) =>
+      h('option', { value: chapter.id }, `الفصل ${arabicDigits(i + 1)}: ${chapter.title}`)))
+    chapterSelect.value = this.journalChapter
+    const sections = available.map((chapter, i) => {
+      if (this.journalChapter !== 'all' && this.journalChapter !== chapter.id) return undefined
       const entries = JOURNAL.filter(entry => entry.chapter === chapter.id && unlocked.has(entry.id))
       return h('section', { class: 'journal-chapter' },
         h('header', null, h('small', null, `الفصل ${arabicDigits(i + 1)}`), h('h3', null, chapter.title), h('p', null, chapter.kicker)),
         entries.length
           ? entries.map(entry => h('article', { class: `journal-page${fresh.has(entry.id) ? ' fresh' : ''}` },
-            h('div', { class: 'journal-meta' }, h('span', null, `صفحة ${arabicDigits(++page)}`), fresh.has(entry.id) && h('b', null, 'جديدة')),
+            h('div', { class: 'journal-meta' }, h('span', null, `صفحة ${arabicDigits(pageNumbers.get(entry.id) ?? 1)}`), fresh.has(entry.id) && h('b', null, 'جديدة')),
             h('h4', null, entry.title),
             h('p', null, s.fill(entry.text))))
           : h('p', { class: 'cf-empty' }, 'لسه ما كتبتش حاجة في الفصل ده… كمّل التحقيق.'))
@@ -612,8 +693,8 @@ export class CaseFileView {
     return h('div', { class: 'journal' },
       h('aside', { class: 'journal-side' },
         h('div', { class: 'journal-cover' }, h('small', null, 'دفتر خاص'), h('b', null, `يوميات ${s.profile.avatar.name}`),
-          h('span', null, `${arabicDigits(unlocked.size)} من ${arabicDigits(total)} صفحة`)),
-        rail),
+          h('span', null, `${arabicDigits(unlocked.size)} من ${arabicDigits(total)} صفحة · الفصل ${arabicDigits(at + 1)} من ${arabicDigits(CHAPTERS.length)}`)),
+        h('label', { class: 'journal-chapter-picker', for: 'journal-chapter' }, h('span', null, 'اقرأ فصل معيّن'), chapterSelect)),
       h('div', { class: 'journal-pages' }, sections))
   }
 

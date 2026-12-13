@@ -87,8 +87,8 @@ export class StoryDirector {
     return this.unlocked(session).filter(entry => !session.state.flags.has(`j_read_${entry.id}`)).length
   }
 
-  markRead(session: Session): void {
-    const unread = this.unlocked(session).filter(entry => !session.state.flags.has(`j_read_${entry.id}`))
+  markRead(session: Session, entryIds?: string[]): void {
+    const unread = this.unlocked(session).filter(entry => (!entryIds || entryIds.includes(entry.id)) && !session.state.flags.has(`j_read_${entry.id}`))
     if (!unread.length) return
     session.engine.apply(unread.map(entry => ({ type: 'flag', id: `j_read_${entry.id}` }) as const))
     session.save()

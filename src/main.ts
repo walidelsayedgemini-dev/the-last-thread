@@ -8,6 +8,9 @@ import './styles/organizer-visuals.css'
 import './styles/world-visuals.css'
 import './styles/polish-visuals.css'
 import './styles/juice-visuals.css'
+import './styles/dialogue-accessible.css'
+import './styles/drawer-accessible.css'
+import './styles/file-accessible.css'
 import { cairoStamp, nowFromQuery } from './core/clock'
 import type { CaseEvent } from './core/caseState'
 import { CASE_01 } from './data/case01'
@@ -35,6 +38,7 @@ import { EVIDENCE_ART } from './ui/visualAssets'
 import { InvestigationView } from './ui/investigation'
 import { Shell } from './ui/shell'
 import { StoryDirector } from './ui/storyView'
+import { OverlayStack } from './ui/overlayStack'
 
 const SEED_FALLBACK: EventsDocument = { schemaVersion: 1, version: 0, events: [] }
 
@@ -80,6 +84,7 @@ async function boot(): Promise<void> {
   let saveTimer = 0
   let recapShown = false
   let endingTimer = 0
+  let hintBusy = false
 
   const applySettings = (d: Settings) => {
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted)
@@ -103,6 +108,7 @@ async function boot(): Promise<void> {
   const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
   const hud = new Hud({
     casefile: () => openCaseFile(),
+    objectives: () => openCaseFile('objectives'),
     hint: () => void askHint(),
     camera: () => hud.toast('التوثيق هنا من خلال مشاهد القضية ثنائية الأبعاد.', 'info'),
     pause: () => pause(),
@@ -117,6 +123,7 @@ async function boot(): Promise<void> {
     onClose: () => window.setTimeout(storyCheck, 350),
     onAccused: result => { if (result === 'ok') { caseFile.close(); scheduleEnding() } },
     onEvidenceReviewed: id => investigation.markEvidenceReviewed(id),
+    onObjective: objective => investigation.goToObjective(objective),
   })
   const investigation = new InvestigationView({
     audio,
@@ -151,6 +158,22 @@ async function boot(): Promise<void> {
     help: () => showHelp(),
   })
   ui.append(shell.el, investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, ...hud.layers)
+  const overlays = new OverlayStack(ui, [
+    { el: hud.hintLayer, key: e => hud.hintKey(e) },
+    { el: dialogue.el, key: e => dialogue.key(e) },
+    { el: caseFile.el, key: e => caseFile.key(e) },
+    { el: shell.el, key: e => shell.key(e) },
+    { el: letters.el.querySelector<HTMLElement>('.letter-reader')!, key: e => letters.key(e) },
+    { el: lens.el, key: e => lens.key(e) },
+    { el: help.el, key: e => help.key(e) },
+    { el: recap.el, key: e => recap.key(e) },
+    { el: travel.el, key: e => travel.key(e) },
+  ], top => {
+    letters.hideNotice()
+    story.hide()
+    arrival.hide()
+    if (top !== hud.hintLayer) hud.closeHint()
+  })
   letters.onChange = () => { investigation.refresh(); caseFile.refresh() }
   applySettings(settings.data)
 
@@ -201,7 +224,7 @@ async function boot(): Promise<void> {
 
   /** Chapter banner + journal notice; waits while a dialogue, file or pause screen is open. */
   function storyCheck(): void {
-    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
+    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open || !hud.hintLayer.hidden) return
     if (story.checkChapter(session)) {
       window.setTimeout(storyCheck, 6800)
       return
@@ -265,7 +288,7 @@ async function boot(): Promise<void> {
     saveChip.flash()
   }
 
-  function openCaseFile(): void {
+  function openCaseFile(tab?: Parameters<CaseFileView['show']>[1]): void {
     if (!session || !active) return
     if (paused) {
       paused = false
@@ -273,7 +296,7 @@ async function boot(): Promise<void> {
       loopRef?.resetAccumulator()
     }
     letters.hideNotice()
-    caseFile.show(session)
+    caseFile.show(session, tab)
   }
 
   function pause(): void {
@@ -307,6 +330,7 @@ async function boot(): Promise<void> {
     arrival.hide()
     lens.hide()
     recap.hide()
+    hud.closeHint()
     recapShown = false
     session?.save()
     unsubscribeCase?.()
@@ -397,22 +421,36 @@ async function boot(): Promise<void> {
   }
 
   async function askHint(): Promise<void> {
-    if (!session || !active || paused) return
-    const result = await session.hint()
-    if (!result) hud.toast('القضية اتقفلت… مفيش تلميحات.', 'info')
-    else if ('wait' in result) hud.toast(`استنى ${result.wait} ثانية قبل التلميح الجاي.`, 'info')
-    else hud.hint(result.text, result.tier, result.source)
-    session.save()
+    if (!session || !active || paused || hintBusy) return
+    const s = session
+    const objective = s.engine.currentObjective()?.id
+    hintBusy = true
+    try {
+      const result = await s.hint()
+      // A slow remote hint must not pop over a conversation, a new objective or another profile.
+      if (session !== s || !active || paused || s.engine.currentObjective()?.id !== objective) return
+      const top = overlays.top()
+      if (top && top.el !== hud.hintLayer) return
+      if (!result) hud.toast('القضية اتقفلت… مفيش تلميحات.', 'info')
+      else if ('wait' in result) {
+        const text = `استنى ${result.wait} ثانية قبل التلميح الجاي.`
+        if (!hud.hintLayer.hidden) hud.hintStatus(text)
+        else hud.toast(text, 'info')
+      } else hud.hint(result.text, result.tier, result.source)
+      s.save()
+    } finally { hintBusy = false }
   }
 
   // ---- Input and timing ----------------------------------------------------------------------------------------
   window.addEventListener('keydown', event => {
-    const handled = travel.key(event) || recap.key(event) || lens.key(event) || help.key(event) || letters.key(event) || dialogue.key(event) || caseFile.key(event) || shell.key(event)
-    if (handled) {
-      event.preventDefault()
+    if (event.defaultPrevented) return
+    const top = overlays.top()
+    if (top) {
+      if (top.key(event)) event.preventDefault()
       return
     }
     if (!active || paused) return
+    if (event.target instanceof Element && event.target.closest('input, select, textarea, [contenteditable="true"]')) return
     if (event.code === 'Escape') { event.preventDefault(); pause() }
     else if (event.code === 'Tab') { event.preventDefault(); openCaseFile() }
     else if (event.code === 'KeyH') { event.preventDefault(); void askHint() }

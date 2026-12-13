@@ -44,6 +44,7 @@ export class InvestigationView {
   private drawerOpen = false
   private moved = false
   private mapKind: 'real' | 'drawn' = 'real'
+  private dockObserver?: ResizeObserver
   private readonly realMap = new RealMap({
     onSelect: id => this.selectPlace(id),
     onFar: id => this.d.onFarPlace(id),
@@ -115,6 +116,7 @@ export class InvestigationView {
     this.placeId = placeId
     this.visit++
     this.moved = true
+    this.drawerOpen = false
     this.tab = 'scene'
     this.d.audio.play('travel')
     this.d.onPlaceChange(placeId)
@@ -134,13 +136,14 @@ export class InvestigationView {
     this.placeId = placeId
     this.visit++
     this.moved = true
+    this.drawerOpen = false
     this.tab = 'scene'
     this.d.audio.play('ui')
     this.d.onPlaceChange(placeId)
     this.render()
   }
 
-  private goToObjective(objective?: Objective): void {
+  goToObjective(objective?: Objective): void {
     if (!objective?.place) {
       this.d.onCaseFile()
       return
@@ -158,8 +161,17 @@ export class InvestigationView {
   }
 
   private scrollTo(selector: string): void {
+    const mobile = window.matchMedia('(max-width: 560px)').matches
+    if (mobile) {
+      this.drawerOpen = true
+      this.render()
+    }
     window.requestAnimationFrame(() => {
-      this.el.querySelector(selector)?.scrollIntoView({ behavior: document.body.classList.contains('reduced-motion') ? 'auto' : 'smooth', block: 'center' })
+      const target = this.el.querySelector<HTMLElement>(selector)
+      const body = this.el.querySelector<HTMLElement>('.inv-drawer-body')
+      const behavior = document.body.classList.contains('reduced-motion') ? 'auto' : 'smooth'
+      if (mobile && target && body) body.scrollTo({ top: target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8, behavior })
+      else target?.scrollIntoView({ behavior, block: 'center' })
     })
   }
 
@@ -183,6 +195,14 @@ export class InvestigationView {
           this.sidebar(s, place)),
         this.mobileNav()),
     )
+    this.dockObserver?.disconnect()
+    const dock = this.el.querySelector<HTMLElement>('.inv-mobile-nav')
+    if (dock && typeof ResizeObserver !== 'undefined') {
+      this.dockObserver = new ResizeObserver(() => {
+        this.el.style.setProperty('--mobile-dock-space', `${Math.ceil(dock.getBoundingClientRect().height) + 15}px`)
+      })
+      this.dockObserver.observe(dock)
+    }
     this.updateWorldTime()
     this.moved = false
   }
@@ -270,12 +290,71 @@ export class InvestigationView {
           next && h('span', { class: 'guide-arrow' }, 'كلّمه'))
       })),
     )
-    return h('div', { class: 'inv-scene-page' },
-      art,
-      h('div', { class: `inv-drawer${this.drawerOpen ? ' open' : ''}` },
-        h('button', { class: 'inv-drawer-handle', 'aria-label': 'التفاصيل', onclick: (e: Event) => { this.drawerOpen = ((e.currentTarget as HTMLElement).parentElement as HTMLElement).classList.toggle('open') } },
-          h('span', { class: 'inv-drawer-grip', 'aria-hidden': true }), h('span', { class: 'inv-drawer-title' }, current ? `الخطوة الجاية: ${current.title}` : 'التفاصيل والأدلة'), h('span', { class: 'inv-drawer-chev', 'aria-hidden': true }, '⌃')),
-        h('div', { class: 'inv-drawer-body' },
+    const drawerBodyId = 'inv-drawer-body'
+    const drawerTitleId = 'inv-drawer-title'
+    const gesture = { pointerId: -1, startY: 0, startOffset: 0, maxOffset: 0, moved: false, suppressClick: false }
+    let drawer: HTMLDivElement
+    let handle: HTMLButtonElement
+    const finishDrag = (event: PointerEvent, cancelled = false): void => {
+      if (gesture.pointerId !== event.pointerId) return
+      const delta = event.clientY - gesture.startY
+      const wasDrag = gesture.moved && Math.abs(delta) >= 12
+      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+      gesture.pointerId = -1
+      drawer.removeAttribute('data-dragging')
+      drawer.style.removeProperty('transform')
+      if (cancelled || !wasDrag) return
+      gesture.suppressClick = true
+      const projected = Math.max(0, Math.min(gesture.maxOffset, gesture.startOffset + delta))
+      this.drawerOpen = delta <= -56 ? true : delta >= 56 ? false : projected < gesture.maxOffset / 2
+      this.render()
+    }
+    const toggleDrawer = (event: Event): void => {
+      if (gesture.suppressClick) {
+        event.preventDefault()
+        gesture.suppressClick = false
+        return
+      }
+      this.drawerOpen = !this.drawerOpen
+      this.render()
+    }
+    handle = h('button', {
+      class: 'inv-drawer-handle',
+      type: 'button',
+      id: 'inv-drawer-toggle',
+      'aria-controls': drawerBodyId,
+      'aria-expanded': String(this.drawerOpen),
+      'aria-label': this.drawerOpen ? 'اطوِ تفاصيل التحقيق' : 'افتح تفاصيل التحقيق',
+      title: this.drawerOpen ? 'اطوِ تفاصيل التحقيق' : 'افتح تفاصيل التحقيق',
+      onclick: toggleDrawer,
+      onpointerdown: (event: PointerEvent) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return
+        gesture.pointerId = event.pointerId
+        gesture.startY = event.clientY
+        gesture.maxOffset = Math.max(0, drawer.offsetHeight - handle.offsetHeight)
+        gesture.startOffset = this.drawerOpen ? 0 : gesture.maxOffset
+        gesture.moved = false
+        gesture.suppressClick = false
+        drawer.dataset.dragging = 'true'
+        handle.setPointerCapture(event.pointerId)
+      },
+      onpointermove: (event: PointerEvent) => {
+        if (gesture.pointerId !== event.pointerId) return
+        const delta = event.clientY - gesture.startY
+        if (!gesture.moved && Math.abs(delta) > 4) gesture.moved = true
+        if (!gesture.moved) return
+        const offset = Math.max(0, Math.min(gesture.maxOffset, gesture.startOffset + delta))
+        drawer.style.transform = `translateY(${offset}px)`
+      },
+      onpointerup: (event: PointerEvent) => finishDrag(event),
+      onpointercancel: (event: PointerEvent) => finishDrag(event, true),
+    },
+      h('span', { class: 'inv-drawer-grip', 'aria-hidden': true }),
+      h('span', { class: 'inv-drawer-heading' },
+        h('span', { class: 'inv-drawer-title', id: drawerTitleId }, 'تفاصيل التحقيق'),
+        h('span', { class: 'inv-drawer-subtitle' }, current ? `الخطوة الجاية: ${current.title}` : 'الملاحظات والأدلة')),
+      h('span', { class: 'inv-drawer-chev', 'aria-hidden': true }, '⌃'))
+    const drawerBody = h('div', { class: 'inv-drawer-body', id: drawerBodyId, role: 'region', 'aria-labelledby': drawerTitleId },
       h('div', { class: 'inv-field-log' },
         h('span', { class: 'inv-field-log-icon', 'aria-hidden': true }, '⌕'),
         h('div', null, h('small', null, 'ملاحظة من دفتر الميدان'), h('p', null, place.description),
@@ -320,7 +399,12 @@ export class InvestigationView {
           h('span', null, e.title)))),
       ),
       consumed.length > 0 && h('p', { class: 'inv-scene-note' }, `تم فحص ${arabicDigits(consumed.length)} نقطة في هذا الموقع.`),
-    )))
+    )
+    drawer = h('div', { class: `inv-drawer${this.drawerOpen ? ' open' : ''}` }, handle, drawerBody)
+    return h('div', { class: 'inv-scene-page' },
+      art,
+      drawer,
+    )
   }
 
   private scenePin(hotspot: Hotspot, index: number, next = false): HTMLButtonElement {

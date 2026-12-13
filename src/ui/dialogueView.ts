@@ -13,12 +13,17 @@ import { CHARACTER_ART } from './visualAssets'
 
 export class DialogueView {
   readonly el: HTMLElement
+  private readonly card: HTMLElement
   private readonly portrait: HTMLElement
   private readonly nameEl: HTMLElement
+  private readonly fileEl: HTMLElement
+  private readonly moodEl: HTMLElement
   private readonly textEl: HTMLElement
   private readonly hintEl: HTMLElement
   private readonly choicesEl: HTMLElement
-  private readonly moreEl: HTMLElement
+  private readonly revealEl: HTMLButtonElement
+  private readonly moreEl: HTMLButtonElement
+  private readonly closeEl: HTMLButtonElement
   private speakWrap: HTMLElement
   private session?: DialogueSession
   private lines: DialogueLine[] = []
@@ -32,15 +37,52 @@ export class DialogueView {
 
   constructor(private readonly audio: Audio, private readonly fill: (t: string) => string) {
     this.portrait = h('div', { class: 'dlg-portrait' })
-    this.nameEl = h('div', { class: 'dlg-name' })
+    this.nameEl = h('div', { class: 'dlg-name', id: 'dialogue-speaker-name' })
+    this.fileEl = h('span', { class: 'dlg-file' })
+    this.moodEl = h('span', { class: 'dlg-mood', hidden: true })
     this.textEl = h('p', { class: 'dlg-text' })
-    this.hintEl = h('small', { class: 'dlg-hint' }, 'اضغط في أي مكان لإظهار السطر كاملًا')
+    this.hintEl = h('small', { class: 'dlg-hint' }, 'اضغط في أي مكان للمتابعة')
     this.choicesEl = h('div', { class: 'dlg-choices' })
-    this.moreEl = h('button', { class: 'dlg-more', onclick: () => this.next() }, 'كمّل ◂')
+    this.revealEl = h('button', {
+      class: 'dlg-reveal',
+      type: 'button',
+      hidden: true,
+      disabled: true,
+      'aria-label': 'إظهار السطر كاملًا',
+      onclick: () => this.reveal(),
+    }, 'إظهار السطر كاملًا') as HTMLButtonElement
+    this.moreEl = h('button', {
+      class: 'dlg-more',
+      type: 'button',
+      hidden: true,
+      disabled: true,
+      onclick: () => this.next(),
+    }, 'كمّل ◂') as HTMLButtonElement
+    this.closeEl = h('button', {
+      class: 'dlg-close',
+      type: 'button',
+      'aria-label': 'مغادرة الحوار والعودة إلى اللعبة',
+      onclick: () => this.close(),
+    }, 'مغادرة') as HTMLButtonElement
     this.speakWrap = h('div', { class: 'dlg-speak-wrap' }, speakButton(() => this.full, 'speak-btn dlg-speak'))
-    this.el = h('section', { class: 'dialogue', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'حوار القصة', 'aria-live': 'polite' },
-      h('div', { class: 'dlg-card' }, this.portrait, h('div', { class: 'dlg-body' }, this.nameEl, this.textEl, this.speakWrap, this.hintEl, this.choicesEl, this.moreEl)),
+
+    const speaker = h('div', { class: 'dlg-speaker' },
+      this.portrait,
+      h('div', { class: 'dlg-identity' }, this.nameEl, this.fileEl, this.moodEl),
     )
+    const head = h('div', { class: 'dlg-head' }, speaker, this.closeEl)
+    const actions = h('div', { class: 'dlg-actions' }, this.revealEl, this.moreEl)
+    this.card = h('div', { class: 'dlg-card' },
+      head,
+      h('div', { class: 'dlg-body' }, this.textEl, this.speakWrap, this.hintEl, this.choicesEl, actions),
+    )
+    this.el = h('section', {
+      class: 'dialogue',
+      hidden: true,
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'dialogue-speaker-name',
+    }, this.card)
     this.el.addEventListener('click', e => {
       if (!(e.target instanceof Element) || e.target.closest('button, a, input, select, textarea')) return
       this.next()
@@ -80,21 +122,26 @@ export class DialogueView {
     setChildren(this.portrait,
       speaker && h('img', { class: 'character-portrait-image', src: CHARACTER_ART[speaker.id].src, alt: '', decoding: 'async', draggable: 'false' }),
       !speaker && h('span', { class: 'dlg-initial' }, line.who === 'narrator' ? '…' : label.replace(/^(ال|عم |المعلم |الحاجة )/, '').slice(0, 1)),
-      h('span', { class: 'dlg-file' }, line.who === 'player' ? 'المحقّق' : line.who === 'narrator' ? '' : `ملف: ${prof.role}`),
     )
     this.el.dataset.who = line.who
     speech.stop()
     this.speakWrap.querySelector('.on')?.classList.remove('on')
     const mood = moodOf(this.fill(line.text))
     this.portrait.dataset.mood = mood
-    if (mood !== 'calm' && line.who !== 'narrator') this.portrait.append(h('span', { class: 'dlg-mood' }, MOOD_LABEL[mood]))
     this.nameEl.textContent = label
+    this.fileEl.textContent = line.who === 'player' ? 'المحقّق' : line.who === 'narrator' ? '' : `ملف: ${prof.role}`
+    this.moodEl.textContent = mood !== 'calm' && line.who !== 'narrator' ? MOOD_LABEL[mood] : ''
+    this.moodEl.hidden = mood === 'calm' || line.who === 'narrator'
     this.full = this.fill(line.text)
     this.typing = 0
     this.textEl.textContent = ''
     this.hintEl.hidden = false
+    this.revealEl.hidden = false
+    this.revealEl.disabled = false
     setChildren(this.choicesEl)
     this.moreEl.hidden = true
+    this.moreEl.disabled = true
+    this.card.scrollTop = 0
     this.audio.play('paper')
   }
 
@@ -106,25 +153,34 @@ export class DialogueView {
     if (this.typing >= this.full.length) this.finishLine()
   }
 
+  private reveal(): void {
+    if (!this.open || this.typing >= this.full.length) return
+    this.finishLine()
+  }
+
   private finishLine(): void {
     this.typing = this.full.length
     this.textEl.textContent = this.full
     this.hintEl.hidden = true
+    this.revealEl.hidden = true
+    this.revealEl.disabled = true
     const lastLine = this.lineIndex >= this.lines.length - 1
     const v = this.session?.view()
     if (lastLine && v && v.choices.length > 0) {
       setChildren(this.choicesEl, v.choices.map((c, i) =>
-        h('button', { class: `dlg-choice${c.path ? ` path-${c.path}` : ''}`, onclick: () => this.choose(c.index) }, h('b', null, String(i + 1)), h('span', { class: 'dlg-choice-text' }, this.fill(c.text)), c.path && PATHS[c.path as keyof typeof PATHS] && h('i', { class: 'dlg-path-chip' }, PATHS[c.path as keyof typeof PATHS].short))))
+        h('button', { class: `dlg-choice${c.path ? ` path-${c.path}` : ''}`, type: 'button', onclick: () => this.choose(c.index) }, h('b', null, String(i + 1)), h('span', { class: 'dlg-choice-text' }, this.fill(c.text)), c.path && PATHS[c.path as keyof typeof PATHS] && h('i', { class: 'dlg-path-chip' }, PATHS[c.path as keyof typeof PATHS].short))))
       this.moreEl.hidden = true
+      this.moreEl.disabled = true
     } else {
       this.moreEl.hidden = false
+      this.moreEl.disabled = false
       this.moreEl.textContent = lastLine && v?.finished ? 'إنهاء ◂' : 'كمّل ◂'
     }
   }
 
   next(): void {
     if (!this.open) return
-    if (this.typing < this.full.length) return this.finishLine()
+    if (this.typing < this.full.length) return this.reveal()
     if (this.lineIndex < this.lines.length - 1) {
       this.lineIndex++
       return this.showLine()
@@ -148,9 +204,15 @@ export class DialogueView {
       this.close()
       return true
     }
+    const target = e.target
+    const focusedControl = target instanceof HTMLElement &&
+      (target.matches('button, a, input, select, textarea, summary') || target.isContentEditable)
+    if (focusedControl && ['Tab', 'Space', 'Enter', 'NumpadEnter'].includes(e.code)) return false
+    if (e.code === 'Tab') return false
     if (/^Digit[1-9]$/.test(e.code)) {
       const btn = this.choicesEl.querySelectorAll<HTMLButtonElement>('button')[Number(e.code.slice(5)) - 1]
-      btn?.click()
+      if (!btn) return false
+      btn.click()
       return true
     }
     if (['Space', 'Enter', 'KeyE', 'NumpadEnter'].includes(e.code)) {

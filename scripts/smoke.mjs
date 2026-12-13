@@ -374,7 +374,7 @@ try {
   assert(await mobile.locator('.inv-scene-photo').evaluate(img => img.currentSrc.includes('mobile')), 'phone did not select lightweight scene artwork')
   await mobile.screenshot({ path: `${out}/07-phone.png`, fullPage: true })
   await mobile.locator('.inv-mobile-file').click()
-  await mobile.locator('.cf-tab').filter({ hasText: 'الأدلة' }).click()
+  await mobile.locator('#cf-section').selectOption('evidence')
   await mobile.locator('.ev-trigger').click()
   await mobile.waitForFunction(() => {
     const image = document.querySelector('.ev-artwork img')

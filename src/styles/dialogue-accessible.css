@@ -1,0 +1,289 @@
+/* Focused dialogue accessibility/layout overrides. Import this file after the existing styles. */
+.dialogue {
+  align-items: center;
+  padding: calc(10px + var(--safe-t)) max(10px, 3vw) calc(10px + var(--safe-b));
+  overflow: hidden;
+  background: linear-gradient(180deg, #0008, #000c 72%);
+}
+
+.dlg-card {
+  width: min(900px, 100%);
+  max-width: 100%;
+  max-height: min(86dvh, 720px);
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  background: #101a20f7;
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--red);
+  box-shadow: 0 16px 60px #000d;
+}
+
+.dlg-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #101a20f7;
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 16px #0006;
+}
+
+.dlg-speaker {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dlg-portrait {
+  position: relative;
+  flex: 0 0 72px;
+  width: 72px;
+  height: 84px;
+  min-height: 84px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 0;
+  isolation: isolate;
+  background: linear-gradient(170deg, var(--body, #222), #000);
+  border: 2px solid var(--accent, var(--red));
+  border-inline-end: 2px solid var(--accent, var(--red));
+  box-shadow: 3px 3px 0 #0008;
+}
+
+.dlg-portrait .character-portrait-image {
+  z-index: 0;
+  opacity: .9;
+  object-position: center 25%;
+}
+
+.dlg-initial {
+  position: relative;
+  z-index: 1;
+  font-family: var(--display);
+  font-size: 2.7rem;
+  color: var(--accent, var(--red));
+  text-shadow: 0 0 20px #000;
+}
+
+.dlg-identity {
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 2px;
+}
+
+.dlg-name {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--red-hot);
+  font-weight: 800;
+  font-family: var(--display);
+  font-size: clamp(1.18rem, 2.4vw, 1.45rem);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dialogue[data-who='player'] .dlg-name { color: var(--gold); }
+
+.dlg-file {
+  max-width: 100%;
+  padding: 0;
+  color: #c3cfd0;
+  background: transparent;
+  font-size: .78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dlg-mood {
+  position: static;
+  z-index: auto;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 3px;
+  padding: 1px 8px;
+  color: #1a1306;
+  background: #ffd36e;
+  font-size: .72rem;
+  font-weight: 800;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dlg-close,
+.dlg-reveal,
+.dlg-more {
+  min-height: 44px;
+  border: 1px solid #c9aa7877;
+  font: inherit;
+  font-weight: 800;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.dlg-close {
+  min-width: 92px;
+  max-width: 13rem;
+  padding: 8px 12px;
+  color: var(--bone);
+  background: #182832;
+  border-color: #ef707877;
+  border-inline-end: 3px solid var(--red-hot);
+}
+
+.dlg-close:hover,
+.dlg-close:focus-visible { background: #293d46; }
+
+.dlg-body {
+  min-width: 0;
+  padding: 16px 20px max(20px, calc(16px + var(--safe-b)));
+  display: grid;
+  gap: 9px;
+  align-content: start;
+}
+
+.dialogue[data-who='narrator'] .dlg-text { font-style: italic; color: #d4c9b0; }
+
+.dlg-text {
+  min-width: 0;
+  margin: 0;
+  color: #f0eee7;
+  font-size: clamp(1.12rem, 2vw, 1.35rem);
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.dlg-speak-wrap {
+  min-height: 42px;
+  margin-top: 0;
+}
+
+.dlg-speak { min-height: 42px; font-size: .9rem; }
+
+.dlg-hint {
+  justify-self: start;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid #c9aa7866;
+  color: #c5b792;
+  font-size: .76rem;
+  line-height: 1.55;
+}
+
+.dlg-choices {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding-block: 2px;
+}
+
+.dlg-choice {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: start;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--red);
+  padding: 10px 14px;
+  color: var(--bone);
+  font-size: clamp(1rem, 1.7vw, 1.12rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.dlg-choice:hover,
+.dlg-choice:focus-visible { background: #24404a; }
+.dlg-choice b { flex: 0 0 auto; color: var(--red-hot); margin-inline-end: 2px; }
+.dlg-choice-text { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.dlg-path-chip { flex: 0 1 auto; max-width: 42%; overflow-wrap: anywhere; }
+
+.dlg-actions {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding-top: 3px;
+}
+
+.dlg-reveal {
+  padding: 8px 13px;
+  color: #d7e6e4;
+  background: #17313a;
+  border-color: #65cbd077;
+}
+
+.dlg-reveal:hover,
+.dlg-reveal:focus-visible { background: #24505b; }
+
+.dlg-more {
+  margin-inline-start: auto;
+  padding: 8px 14px;
+  color: #18150f;
+  background: linear-gradient(110deg, #c9aa78, #dec896);
+  border-color: #e2c98b;
+}
+
+.dlg-more:hover,
+.dlg-more:focus-visible { background: #f0d69d; }
+
+.dlg-close:disabled,
+.dlg-reveal:disabled,
+.dlg-more:disabled,
+.dlg-choice:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-height: 560px) {
+  .dialogue {
+    padding-block: calc(6px + var(--safe-t)) calc(6px + var(--safe-b));
+  }
+
+  .dlg-card {
+    max-height: calc(100dvh - 12px - var(--safe-t) - var(--safe-b));
+  }
+
+  .dlg-head { padding-block: 7px; }
+  .dlg-body { padding-block: 11px max(16px, calc(11px + var(--safe-b))); }
+  .dlg-text { line-height: 1.7; }
+}
+
+@media (max-width: 480px) {
+  .dialogue { padding-inline: 8px; }
+  .dlg-card { max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b)); }
+  .dlg-head { gap: 8px; padding-inline: 8px; }
+  .dlg-speaker { gap: 9px; }
+  .dlg-portrait { flex-basis: 62px; width: 62px; height: 72px; min-height: 72px; }
+  .dlg-initial { font-size: 2.3rem; }
+  .dlg-close { min-width: 82px; padding-inline: 9px; }
+  .dlg-body { padding-inline: 12px; }
+  .dlg-text { font-size: 1.1rem; }
+}
+
+@media (max-width: 360px) {
+  .dlg-head { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .dlg-close { width: 100%; max-width: none; }
+  .dlg-body { padding-inline: 10px; }
+  .dlg-choice { padding-inline: 10px; }
+  .dlg-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .dlg-reveal,
+  .dlg-more { width: 100%; margin-inline-start: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dlg-card { animation: none; }
+}

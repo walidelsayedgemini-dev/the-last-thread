@@ -1,0 +1,206 @@
+// Mobile usability regression. Run after `pnpm build`; all profiles use throwaway autostart storage.
+import { spawn } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const port = 5550 + Math.floor(Math.random() * 100)
+const base = `http://127.0.0.1:${port}/`
+const out = process.env.SHOTS_DIR ?? 'shots/ui-audit'
+mkdirSync(out, { recursive: true })
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: 'ignore' })
+const errors = []
+const checks = []
+let browser
+let lastPage
+const check = (condition, label) => { assert(condition, label); checks.push(label) }
+const rectWithin = async (page, selector) => page.locator(selector).evaluate(el => {
+  const r = el.getBoundingClientRect()
+  return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+})
+const noOverflow = async (page, selector) => page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1)
+const showFile = (page, tab) => page.evaluate(tab => window.__ltt.caseFile.show(window.__ltt.session, tab), tab)
+const screen = async (page, name) => { await page.waitForTimeout(150); await page.screenshot({ path: `${out}/${name}.png` }) }
+const reveal = async page => {
+  if (await page.locator('.dlg-reveal').isVisible()) await page.locator('.dlg-reveal').click()
+  else await page.locator('.dlg-portrait').click()
+  await page.waitForSelector('.dlg-choice')
+  await page.waitForTimeout(400)
+}
+const notice = page => page.evaluate(() => {
+  const { story, letters, session, investigation, hud } = window.__ltt
+  story.show(story.current(session), story.chapterIndex(session))
+  letters.collect(session, investigation.currentPlace)
+  const letter = letters.delivered(session)[0]
+  if (letter) letters.announce(session, letter)
+  hud.toast('صفحة جديدة في يومياتك: اختبار تداخل', 'info')
+})
+const seed = page => page.evaluate(() => {
+  const { session } = window.__ltt
+  session.engine.apply(['e_thread_door', 'e_survey_book', 'e_microbus_ticket'].map(id => ({ type: 'evidence', id })))
+  session.engine.apply(['zeinab_talked', 'has_key'].map(id => ({ type: 'flag', id })))
+})
+const start = async (width, height, size, touch = true) => {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: touch, hasTouch: touch, locale: 'ar-EG' })
+  const page = await context.newPage()
+  lastPage = page
+  page.on('pageerror', err => errors.push(String(err)))
+  await page.goto(base + '?autostart=story')
+  await page.waitForFunction(() => window.__ltt?.session && !window.__ltt.investigation.el.hidden)
+  await page.evaluate(size => { document.documentElement.dataset.textSize = size; window.__ltt.story.hide(); window.__ltt.arrival.hide() }, size)
+  await page.locator('.inv-scene-photo').evaluate(img => img.decode())
+  return { page, context }
+}
+
+try {
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(base)).ok) break } catch {}
+    await new Promise(r => setTimeout(r, 150))
+  }
+  browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] })
+  const { page, context } = await start(390, 844, 'normal')
+  await notice(page)
+  await page.evaluate(() => window.__ltt.talk('zeinab'))
+  await reveal(page)
+  check(await rectWithin(page, '.dlg-card'), '390: dialogue fits viewport')
+  check(await noOverflow(page, '.dlg-card'), '390: dialogue has no horizontal overflow')
+  check(await page.locator('.letter-notice').isHidden(), 'dialogue dismisses the letter arrival notice')
+  check(await page.locator('.chapter-banner').isHidden(), 'dialogue dismisses the chapter banner')
+  check(await page.locator('.investigation').evaluate(el => el.inert), 'background scene is inert during dialogue')
+  await screen(page, 'phone-dialogue')
+  await page.keyboard.press('Tab')
+  check(await page.evaluate(() => document.querySelector('.dialogue').contains(document.activeElement)), 'Tab stays within dialogue')
+  check(await page.locator('.casefile').isHidden(), 'Tab does not open a file behind dialogue')
+  await page.locator('.dlg-choice').last().scrollIntoViewIfNeeded()
+  check(await rectWithin(page, '.dlg-close'), 'dialogue exit remains visible after scrolling choices')
+  await page.locator('.dlg-choice').last().focus()
+  await page.keyboard.press('Tab')
+  check(await page.locator('.dlg-close').evaluate(el => el === document.activeElement), 'Tab wraps from the last dialogue choice to the exit')
+  await page.keyboard.press('Shift+Tab')
+  check(await page.locator('.dlg-choice').last().evaluate(el => el === document.activeElement), 'Shift+Tab wraps back to the last dialogue choice')
+  await page.locator('.dlg-close').click()
+  check(await page.locator('.dialogue').isHidden(), 'touch exit closes dialogue')
+
+  const cdp = await context.newCDPSession(page)
+  const dragHandle = async dy => {
+    const r = await page.locator('.inv-drawer-handle').boundingBox()
+    const x = r.x + r.width / 2
+    const y = r.y + Math.min(28, r.height / 2)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy * i / 8 }] })
+      await page.waitForTimeout(20)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(400)
+  }
+  await dragHandle(-160)
+  check(await page.locator('.inv-drawer').evaluate(el => el.classList.contains('open')), 'real touch swipe opens the drawer')
+  check(await page.locator('.inv-drawer-handle').getAttribute('aria-expanded') === 'true', 'drawer exposes expanded state')
+  check(await rectWithin(page, '.inv-drawer-handle'), 'drawer handle stays in viewport')
+  await screen(page, 'phone-drawer')
+  await dragHandle(160)
+  check(!await page.locator('.inv-drawer').evaluate(el => el.classList.contains('open')), 'real touch swipe collapses the drawer')
+  await page.locator('.inv-mobile-nav button').last().click()
+  await page.waitForSelector('.hint-bubble:not([hidden])')
+  check(await rectWithin(page, '.hint-card'), 'hint card fits the screen')
+  await screen(page, 'phone-hint')
+  await page.waitForTimeout(4100)
+  await page.locator('.hint-more').click()
+  check((await page.locator('.hint-tier').textContent()).includes('٢ من ٣'), 'clearer hint advances by one tier')
+  await page.locator('.hint-tasks').click()
+  check(await page.locator('#cf-section').inputValue() === 'objectives', 'hint opens the objectives section directly')
+  await page.locator('.cf-close').click()
+
+  await seed(page)
+  await notice(page)
+  await showFile(page, 'evidence')
+  check(await page.locator('.letter-notice').isHidden(), 'direct file opening also hides letter notices')
+  check(await page.locator('#cf-section').isVisible(), 'phone has a visible section selector')
+  await screen(page, 'phone-evidence')
+  const search = page.locator('#cf-evidence-search')
+  await search.fill('خَيْط اَحْمَر')
+  check(await page.locator('.ev-trigger').count() === 1, 'Arabic search ignores diacritics and alef variants')
+  check(await search.evaluate(el => el === document.activeElement), 'search keeps focus while results update')
+  await search.fill('hjm')
+  check(await page.locator('.cf-search-empty').isVisible(), 'search has a helpful empty state')
+  check(await page.locator('.casefile').isVisible(), 'typing J/H/M does not close the file or change screens')
+  await page.locator('.cf-search-empty button').click()
+  await page.locator('.ev-trigger').first().click()
+  check(await page.locator('.ev.expanded').count() === 1, 'evidence expands for review')
+  await screen(page, 'phone-evidence-open')
+  await page.locator('.ev.expanded .ev-board-action').click()
+  check(await page.locator('.pin-card.selected').count() === 1, 'evidence action preselects the right card on the board')
+  await page.locator('#cf-section').selectOption('journal')
+  await screen(page, 'phone-journal')
+  check(await page.locator('.journal-page').count() >= 2, 'all available journal pages are accessible')
+  await page.locator('#journal-chapter').selectOption({ index: 1 })
+  check(await page.locator('.journal-chapter').count() === 1, 'chapter picker narrows the journal')
+  await page.locator('#cf-section').selectOption('objectives')
+  await screen(page, 'phone-objectives')
+  check(await page.locator('.obj').first().getAttribute('aria-current') === 'step', 'current objective is above the completed history')
+  check(!await page.locator('.cf-completed').evaluate(el => el.open), 'completed tasks start collapsed')
+  await page.locator('.obj.current .obj-action').click()
+  check(await page.evaluate(() => window.__ltt.investigation.currentPlace === 'plot15'), 'objective action routes to the real next scene')
+  await page.waitForTimeout(500)
+  check(await page.locator('.inv-drawer.open').isVisible(), 'objective action opens the phone drawer at the investigation point')
+  check(await page.locator('.casefile').isHidden(), 'objective action dismisses the file before navigation')
+  await page.evaluate(() => window.__ltt.investigation.goToObjective({ place: 'raml_stop', title: 'اذهب لمحطة الرمل' }))
+  check(await page.evaluate(() => window.__ltt.investigation.currentPlace === 'abis_stop'), 'a cross-district objective routes to the bus instead of teleporting')
+  console.log('ui-audit: phone touch, search, focus and objective routing passed')
+
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    const { page: p, context: c } = await start(width, height, 'xlarge')
+    await p.evaluate(() => window.__ltt.talk('zeinab'))
+    await reveal(p)
+    check(await noOverflow(p, '.dlg-card'), `${width}: xlarge dialogue no horizontal overflow`)
+    check(await rectWithin(p, '.dlg-card'), `${width}: xlarge dialogue fits viewport`)
+    await p.locator('.dlg-choice').last().scrollIntoViewIfNeeded()
+    check(await rectWithin(p, '.dlg-close'), `${width}: xlarge close remains reachable after scroll`)
+    await screen(p, `${width}-xlarge-dialogue`)
+    await p.locator('.dlg-close').click()
+    await seed(p)
+    for (const tab of ['evidence', 'journal', 'objectives']) {
+      await showFile(p, tab)
+      check(await noOverflow(p, '.cf-page'), `${width}: ${tab} no horizontal overflow`)
+      check(await rectWithin(p, '.cf-close'), `${width}: ${tab} close in viewport`)
+      check(await p.locator('.cf-page').evaluate(el => el.clientHeight >= 100), `${width}: ${tab} has reading space`)
+      await screen(p, `${width}-xlarge-${tab}`)
+    }
+    await p.locator('.cf-close').click()
+    if (width <= 560) {
+      await p.evaluate(() => window.__ltt.investigation.goToObjective({ place: 'plot15', title: 'افحص أرض القطعة' }))
+      await p.waitForTimeout(500)
+      check(await rectWithin(p, '.inv-drawer'), `${width}: xlarge drawer fits viewport`)
+      check(await noOverflow(p, '.inv-drawer-body'), `${width}: xlarge drawer has no horizontal overflow`)
+      check(await p.evaluate(() => document.querySelector('.inv-drawer').getBoundingClientRect().bottom <= document.querySelector('.inv-mobile-nav').getBoundingClientRect().top - 4), `${width}: xlarge drawer clears the mobile navigation`)
+      check(await p.locator('.chapter-banner').isHidden(), `${width}: chapter does not cover the drawer`)
+      check(await p.evaluate(() => document.querySelector('.inv-drawer-heading').getBoundingClientRect().bottom <= document.querySelector('.inv-drawer-body').getBoundingClientRect().top), `${width}: xlarge drawer heading does not overlap its content`)
+      check(await p.locator('.save-chip').isHidden(), `${width}: save confirmation does not cover the navigation`)
+      await screen(p, `${width}-xlarge-drawer`)
+    }
+    console.log(`ui-audit: ${width}×${height} xlarge text passed`)
+    await c.close()
+  }
+  const { page: desktop, context: desktopContext } = await start(1280, 800, 'large', false)
+  await seed(desktop)
+  await showFile(desktop, 'evidence')
+  await screen(desktop, 'desktop-evidence')
+  await desktop.locator('.cf-tab.on').focus()
+  await desktop.keyboard.press('ArrowLeft')
+  check(await desktop.locator('.cf-tab.on').textContent().then(t => t.includes('الجوابات')), 'desktop RTL arrow navigation changes tab')
+  await desktop.keyboard.press('Escape')
+  check(await desktop.locator('.casefile').isHidden(), 'Escape closes the active file')
+  await desktopContext.close()
+  await context.close()
+  check(errors.length === 0, `no page errors: ${errors.join('; ')}`)
+  writeFileSync(`${out}/checks.json`, JSON.stringify({ checks: checks.length, passed: checks, errors }, null, 2) + '\n')
+  console.log(`ui-audit: PASS — ${checks.length} checks, phone/320/landscape/desktop screenshots in ${out}`)
+} catch (error) {
+  await lastPage?.screenshot({ path: `${out}/failure.png` }).catch(() => {})
+  console.error(error)
+  process.exitCode = 1
+} finally {
+  await browser?.close()
+  server.kill()
+}

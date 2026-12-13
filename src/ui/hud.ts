@@ -9,6 +9,7 @@ import { h, setChildren } from './dom'
 
 export type HudActions = {
   casefile(): void
+  objectives(): void
   hint(): void
   camera(): void
   pause(): void
@@ -38,23 +39,33 @@ export class Hud {
   private readonly promptBtn: HTMLButtonElement
   private readonly toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite', 'aria-relevant': 'additions' })
   private readonly narration = h('p', { class: 'narration', hidden: true })
-  private readonly hintBubble = h('p', { class: 'hint-bubble', hidden: true })
+  readonly hintLayer = h('section', { class: 'hint-bubble', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'hint-heading' })
+  private readonly hintText = h('p', { class: 'hint-text' })
+  private readonly hintTier = h('small', { class: 'hint-tier' })
+  private readonly hintNote = h('small', { class: 'hint-note', role: 'status', 'aria-live': 'polite' })
+  private readonly hintMore: HTMLButtonElement
   private readonly fadeEl = h('div', { class: 'fade' })
   private readonly loadEl = h('div', { class: 'loading-note', hidden: true })
   private readonly camBtn: HTMLButtonElement
   private narrationTimer = 0
-  private hintTimer = 0
+  private hintCooldown = 0
   private lastObjective = ''
   private lastClock = ''
 
   constructor(actions: HudActions) {
+    this.hintMore = h('button', { class: 'hint-more', onclick: actions.hint }, 'تلميح أوضح')
+    this.hintLayer.append(h('article', { class: 'hint-card' },
+      h('header', null, h('div', null, h('h2', { id: 'hint-heading' }, 'مساعدة التحقيق'), this.hintTier),
+        h('button', { class: 'hint-close', 'aria-label': 'قفل التلميح', onclick: () => this.closeHint() }, '✕')),
+      this.hintText, this.hintNote,
+      h('footer', null, this.hintMore, h('button', { class: 'hint-tasks', onclick: () => { this.closeHint(); actions.objectives() } }, 'راجع المهام ←'))))
     this.promptBtn = h('button', { class: 'prompt', hidden: true, onclick: actions.interact })
     this.camBtn = h('button', { class: 'hud-btn cam', hidden: true, 'aria-label': 'كاميرا', onclick: actions.camera }, '📷', h('kbd', null, 'C'))
     this.el = h('div', { class: 'hud', hidden: true },
       h('div', { class: 'hud-top' },
         h('div', { class: 'objective' }, h('small', null, 'المهمة'), this.objTitle, this.objDetail, h('div', { class: 'dir' }, this.arrow, this.arrowText)),
         h('div', { class: 'status' }, this.clock, this.modeBadge, this.count)),
-      this.toasts, this.narration, this.hintBubble,
+      this.toasts, this.narration,
       this.promptBtn,
       h('div', { class: 'hud-btns' },
         this.camBtn,
@@ -65,7 +76,7 @@ export class Hud {
   }
 
   get layers(): HTMLElement[] {
-    return [this.fadeEl, this.loadEl]
+    return [this.fadeEl, this.loadEl, this.hintLayer]
   }
 
   show(on: boolean): void {
@@ -121,12 +132,28 @@ export class Hud {
   }
 
   hint(text: string, tier: number, source: string): void {
-    this.hintBubble.hidden = false
-    this.hintBubble.textContent = `💡 ${text}`
-    this.hintBubble.dataset.tier = String(tier)
-    this.hintBubble.title = source === 'remote' ? 'تلميح ذكي' : 'تلميح'
-    clearTimeout(this.hintTimer)
-    this.hintTimer = window.setTimeout(() => (this.hintBubble.hidden = true), 9000)
+    this.hintText.textContent = text
+    this.hintTier.textContent = `التلميح ${['', '١ من ٣ · لمحة بسيطة', '٢ من ٣ · المكان', '٣ من ٣ · الخطوة بالتفصيل'][tier] ?? ''}`
+    this.hintLayer.dataset.source = source
+    this.hintLayer.hidden = false
+    this.hintMore.hidden = tier >= 3
+    this.hintMore.disabled = true
+    this.hintNote.textContent = tier < 3 ? 'خُد وقتك. التلميح الأوضح متاح بعد ٤ ثواني.' : 'ده أوضح تلميح للخطوة الحالية. جرّبه وكمّل التحقيق.'
+    clearTimeout(this.hintCooldown)
+    this.hintCooldown = window.setTimeout(() => {
+      this.hintMore.disabled = false
+      if (tier < 3) this.hintNote.textContent = 'لو لسه محتار، التلميح الجاي أوضح. مش لازم تكشفه دلوقتي.'
+    }, 4000)
+  }
+
+  closeHint(): void { this.hintLayer.hidden = true }
+
+  hintStatus(text: string): void { this.hintNote.textContent = text }
+
+  hintKey(e: KeyboardEvent): boolean {
+    if (this.hintLayer.hidden || e.code !== 'Escape') return false
+    this.closeHint()
+    return true
   }
 
   async fade(change: () => Promise<void> | void): Promise<void> {

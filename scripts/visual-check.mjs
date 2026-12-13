@@ -136,8 +136,11 @@ try {
   await page.screenshot({ path: `${out}/red-thread-photo-board.png` })
   await page.locator('.cf-tab').filter({ hasText: 'الأدلة' }).click()
   await page.locator('.ev-trigger').filter({ hasText: 'خيط أحمر على الباب' }).click()
-  await page.waitForFunction(() => document.querySelector('.ev-record:not([hidden]) .ev-artwork img')?.complete)
-  await page.locator('.ev-record:not([hidden]) .ev-artwork').scrollIntoViewIfNeeded()
+  await page.locator('.ev.expanded .ev-artwork img').evaluate(img => img.decode())
+  await page.locator('.ev.expanded').evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))))
+  // Scroll the current record after its entrance transition; do not retain a detached animation-frame node.
+  await page.locator('.ev.expanded .ev-artwork').evaluate(el => el.scrollIntoView({ behavior: 'instant', block: 'center' }))
+  await page.waitForTimeout(150)
   await page.screenshot({ path: `${out}/evidence-closeup.png` })
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   const mobile = await phone.newPage()
