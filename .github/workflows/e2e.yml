@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -31,6 +33,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check locked dependencies for high or critical advisories
+        run: pnpm audit --audit-level high && npm --prefix server/classroom audit --audit-level=high
 
       - name: Install headless Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -74,6 +79,9 @@ jobs:
 
       - name: Classroom two-isolated-browser integration (local only)
         run: BASE=http://127.0.0.1:4173/ node scripts/expansion-room-smoke.mjs
+
+      - name: Yassin Archive map and production policy
+        run: BASE=http://127.0.0.1:4173/ node scripts/archive-map-smoke.mjs
 
       - name: QA tour
         run: mkdir -p artifacts/qa && BASE=http://127.0.0.1:4173/ node scripts/qa-tour.mjs artifacts/qa

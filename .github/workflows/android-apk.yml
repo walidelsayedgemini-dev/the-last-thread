@@ -16,6 +16,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - 'vite.config.ts'
+      - 'scripts/android-*.mjs'
       - 'index.html'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
@@ -32,10 +33,12 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # `secrets` is not available in step-level `if`, so expose a flag instead.
-      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      HAS_RELEASE_KEYSTORE: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6

@@ -170,3 +170,207 @@
 .memory-map-results button { inline-size: 100%; }
 .reduced-motion .memory-map .memory-button { transition: none; }
 @media (prefers-reduced-motion: reduce) { .memory-map .memory-button { transition: none; } }
+
+/* Yassin Archive cartography: offline, schematic, and deliberately legible at a glance. */
+.memory-map {
+  --map-ink: #1e2f35;
+  --map-paper: #e4dcc8;
+  --map-sea: #b6d0cf;
+  --map-water: #588b8e;
+  --map-route: #9d603f;
+  --map-accent: #7e3f2e;
+  --map-gold: #c78e45;
+  display: grid;
+  gap: .8rem;
+  padding: clamp(.2rem, 1vw, .7rem);
+  color: #f4e4cc;
+  background: linear-gradient(145deg, #28261f, #191d20 62%, #202527);
+  border: 1px solid #816d4c;
+  border-radius: .8rem;
+  box-shadow: 0 16px 38px #0005;
+}
+.memory-map-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .25rem .2rem 0;
+}
+.memory-map-heading h3 { margin: .18rem 0 .25rem; font-size: clamp(1.22rem, 2.2vw, 1.8rem); letter-spacing: -.015em; }
+.memory-map-heading small { color: #e7b873; font-size: .72rem; letter-spacing: .09em; }
+.memory-map-heading .memory-note { max-width: 66ch; font-size: .82rem; }
+.memory-map-stamp {
+  flex: 0 0 auto;
+  padding: .42rem .55rem;
+  border: 1px solid #c78e4580;
+  color: #efc887;
+  background: #c78e4512;
+  font: .7rem/1.2 ui-monospace, monospace;
+  white-space: nowrap;
+}
+.memory-map-search { margin: 0; align-items: stretch; }
+.memory-map-search label { display: grid; gap: .3rem; flex: 1; color: #dfc496; font-size: .8rem; }
+.memory-map-search input { width: 100%; min-height: 48px; border-color: #9d865e; background: #161a1d; }
+.memory-map-scopes { margin: 0; }
+.memory-map-scopes .memory-button { min-height: 42px; border-radius: 999px; }
+.memory-map-scopes .memory-button[aria-pressed="true"] { border-color: #f0c57b; color: #201912; background: #edc584; }
+.memory-map > .memory-note[role="status"] { margin: 0; color: #f0d5a5; }
+.memory-map-canvas {
+  position: relative;
+  block-size: clamp(18rem, 48vh, 35rem);
+  min-block-size: 18rem;
+  overflow: hidden;
+  border: 1px solid #c6ad78;
+  border-radius: .65rem;
+  isolation: isolate;
+  background: #c5d4cf;
+  box-shadow: inset 0 0 0 5px #19232833, 0 11px 24px #0006;
+  direction: ltr;
+}
+.memory-map-canvas::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  content: '';
+  opacity: .25;
+  background-image: repeating-linear-gradient(0deg, #513d2b12 0 1px, transparent 1px 7px), repeating-linear-gradient(90deg, #513d2b0b 0 1px, transparent 1px 11px);
+  mix-blend-mode: multiply;
+}
+.memory-map-svg { display: block; width: 100%; height: 100%; }
+.memory-map-land { fill: var(--map-paper); stroke: #6f624b; stroke-width: 3; }
+.memory-map-water .memory-map-sea { fill: var(--map-sea); opacity: .88; }
+.memory-map-water .memory-map-canal { fill: none; stroke: var(--map-water); stroke-width: 18; opacity: .7; stroke-linecap: round; }
+.memory-map-water .memory-map-canal-fine { stroke-width: 8; opacity: .5; }
+.memory-map-water .memory-map-shore { fill: none; stroke: #3c7477; stroke-width: 2; opacity: .75; }
+.memory-map-routes .memory-map-road { fill: none; stroke: var(--map-route); stroke-width: 6; stroke-dasharray: 3 15; opacity: .65; stroke-linecap: round; }
+.memory-map-routes .memory-map-road-secondary { stroke-width: 3; opacity: .55; }
+.memory-map-routes .memory-map-rail { fill: none; stroke: #566269; stroke-width: 4; opacity: .68; }
+.memory-map-routes .memory-map-rail-ties { fill: none; stroke: #e8d9bb; stroke-width: 8; stroke-dasharray: 1 18; opacity: .62; }
+.memory-map-compass-label { fill: #594e3c; font: 700 18px/1 sans-serif; }
+.memory-map-district-label { fill: #755e43; font: 700 23px/1 sans-serif; letter-spacing: .03em; opacity: .78; }
+.memory-map-compass { fill: #7e3f2e; stroke: #f0d6a4; stroke-width: 2; }
+.memory-map-region { cursor: pointer; outline: none; }
+.memory-map-region .memory-map-pin-hit { fill: transparent; stroke: transparent; }
+.memory-map-region .memory-map-pin-halo { fill: #f2ddbf; stroke: #214b5f; stroke-width: 3; opacity: .96; transition: r .16s ease, fill .16s ease, stroke .16s ease; }
+.memory-map-region .memory-map-pin-dot { fill: #214b5f; pointer-events: none; }
+.memory-map-region .memory-map-pin-index { fill: #fff4df; font: 700 11px/1 sans-serif; pointer-events: none; }
+.memory-map-region .memory-map-pin-label { fill: #23353a; font: 700 14px/1 sans-serif; paint-order: stroke; stroke: #e4dcc8; stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
+.memory-map-region.is-active .memory-map-pin-halo { fill: #f0c47b; stroke: var(--map-accent); stroke-width: 4; }
+.memory-map-region.is-active .memory-map-pin-dot { fill: var(--map-accent); }
+.memory-map-region:focus-visible .memory-map-pin-hit { stroke: #152c36; stroke-width: 4; }
+.memory-map-region:hover .memory-map-pin-halo { fill: #f5cc8c; stroke: var(--map-accent); }
+.memory-map-canvas-status {
+  position: absolute;
+  inset-inline-start: .75rem;
+  inset-block-end: .65rem;
+  z-index: 2;
+  max-width: min(28rem, calc(100% - 1.5rem));
+  margin: 0;
+  padding: .35rem .55rem;
+  border: 1px solid #263b3db8;
+  border-radius: .3rem;
+  color: #f9ead0;
+  background: #18282dcc;
+  font-size: .73rem;
+  pointer-events: none;
+}
+.memory-map-controls { margin: 0; align-items: end; }
+.memory-map-controls label { display: grid; gap: .3rem; color: #dfc496; font-size: .8rem; }
+.memory-map-controls select { min-height: 44px; min-width: min(26rem, 100%); background: #161a1d; }
+.memory-map-controls .memory-button { min-height: 44px; }
+.memory-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem .9rem;
+  align-items: center;
+  margin: -.15rem 0 0;
+  color: #d4c8b5;
+  font-size: .74rem;
+}
+.memory-map-legend-key { font-size: 1rem; line-height: 1; }
+.memory-map-legend-key.is-region { color: #7cb7b5; }
+.memory-map-legend-key.is-active { color: #edbd70; }
+.memory-map-legend-key.is-route { color: #cf8d62; }
+.memory-map-attribution { margin: -.35rem 0 0; color: #a9a18e; font-size: .68rem; }
+.memory-map-attribution a { color: #d9b675; }
+.memory-map-results { margin-block-start: .15rem !important; }
+.memory-map-details { margin-block-start: .15rem; }
+@media (max-width: 660px) {
+  .memory-map { padding: .45rem; }
+  .memory-map-heading { display: grid; gap: .4rem; }
+  .memory-map-stamp { justify-self: start; }
+  .memory-map-canvas { block-size: min(67vw, 25rem); min-block-size: 16rem; }
+  .memory-map-scopes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .memory-map-scopes .memory-button { min-width: 0; padding-inline: .35rem; text-align: center; }
+  .memory-map-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .memory-map-controls label { grid-column: 1 / -1; }
+  .memory-map-controls select { min-width: 0; width: 100%; }
+  .memory-map-controls .memory-button { padding-inline: .35rem; text-align: center; }
+  .memory-map-heading .memory-note { font-size: .76rem; }
+  .memory-map-district-label { font-size: 19px; }
+  .memory-map-region .memory-map-pin-label { font-size: 12px; stroke-width: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-map-region .memory-map-pin-halo { transition: none; }
+}
+
+.memory-map-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  padding: .25rem;
+  border: 1px solid #756143;
+  border-radius: .55rem;
+  background: #171a1c;
+}
+.memory-map-mode-label { padding-inline: .35rem; color: #d4c8b5; font-size: .78rem; }
+.memory-map-mode-button { min-height: 42px; }
+.memory-map-mode-button[aria-pressed="true"] { border-color: #f0c57b; color: #201912; background: #edc584; }
+.memory-map-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+  flex-wrap: wrap;
+  padding: .55rem .7rem;
+  border-inline-start: .2rem solid #d49a56;
+  border-radius: .35rem;
+  color: #f0d5a5;
+  background: #3b3023;
+}
+.memory-map-fallback p { margin: 0; font-size: .86rem; }
+.memory-map-live {
+  position: relative;
+  block-size: clamp(18rem, 48vh, 35rem);
+  min-block-size: 18rem;
+  overflow: hidden;
+  border: 1px solid #c6ad78;
+  border-radius: .65rem;
+  isolation: isolate;
+  background: #d9e1df;
+  box-shadow: inset 0 0 0 5px #19232833, 0 11px 24px #0006;
+  direction: ltr;
+}
+.memory-map-live-canvas { width: 100%; height: 100%; }
+.memory-map-live .leaflet-container { width: 100%; height: 100%; color: #222; font: 14px/1.35 sans-serif; }
+.memory-map-live .leaflet-control-zoom a { width: 38px; height: 38px; line-height: 38px; font-size: 1.25rem; }
+.memory-map-live .leaflet-control-attribution { padding: 2px 5px; font-size: .68rem; }
+.memory-map-live-pin { display: grid; place-items: center; border: 0; background: transparent; }
+.memory-map-live-pin > span { display: block; inline-size: 20px; block-size: 20px; border: 3px solid #fff9e8; border-radius: 50% 50% 50% 0; background: #7e3f2e; box-shadow: 0 1px 5px #111a; transform: rotate(-45deg); }
+.memory-map-live-pin.is-active > span { inline-size: 25px; block-size: 25px; border-radius: 50%; background: #d18c3e; box-shadow: 0 0 0 3px #fff0c2, 0 2px 7px #111b; }
+.memory-map-live-pin:focus-visible { outline: 3px solid #173f51; outline-offset: 2px; }
+.memory-map-live-status { position: absolute; inset-inline-start: .75rem; inset-block-end: .65rem; z-index: 500; max-width: min(28rem, calc(100% - 1.5rem)); margin: 0; padding: .35rem .55rem; border: 1px solid #263b3db8; border-radius: .3rem; color: #f9ead0; background: #18282dcc; font-size: .73rem; pointer-events: none; }
+@media (max-width: 660px) {
+  .memory-map-modes { width: 100%; }
+  .memory-map-mode-label { flex: 1 0 100%; }
+  .memory-map-mode-button { flex: 1; text-align: center; }
+  .memory-map-fallback { align-items: stretch; }
+  .memory-map-fallback .memory-button { width: 100%; }
+  .memory-map-live { block-size: min(67vw, 25rem); min-block-size: 16rem; }
+}
+@media (prefers-reduced-motion: reduce) { .memory-map-live .leaflet-zoom-animated { transition: none !important; } }
+
+.memory-map-controls .memory-map-region-field { flex: 1 1 15rem; min-width:0; }
+.memory-map-controls .memory-map-region-field select { width:100%; min-width:0; }

@@ -14,10 +14,11 @@
     "test:ui": "node scripts/ui-audit.mjs",
     "manus:build-source": "tsc --noEmit && vite build && node scripts/check-size.mjs",
     "android:add": "cap add android",
-    "android:assets": "capacitor-assets generate --android --assetPath assets --iconBackgroundColor '#0a0807' --splashBackgroundColor '#0a0807'",
+    "android:assets": "node scripts/android-assets.mjs",
+    "android:resources:check": "node scripts/android-assets.mjs --check",
     "android:sync": "cap sync android",
-    "android:apk": "pnpm build && pnpm android:assets && pnpm android:sync && cd android && ./gradlew --no-daemon assembleDebug",
-    "android:release": "pnpm build && npx cap sync android && cd android && ./gradlew --no-daemon assembleRelease bundleRelease"
+    "android:apk": "pnpm build && pnpm android:resources:check && pnpm android:sync && cd android && ./gradlew --no-daemon assembleDebug",
+    "android:release": "pnpm build && pnpm android:resources:check && npx cap sync android && cd android && ./gradlew --no-daemon assembleRelease bundleRelease"
   },
   "dependencies": {
     "@capacitor/android": "8.6.2",
@@ -28,14 +29,14 @@
     "three": "^0.186.1"
   },
   "devDependencies": {
-    "@capacitor/assets": "4.0.0",
-    "@capacitor/cli": "8.6.2",
+    "@capacitor/cli": "8.7.1",
     "@types/leaflet": "^1.9.23",
     "@types/three": "^0.186.0",
     "playwright": "^1.63.0",
+    "sharp": "0.35.5",
     "typescript": "^5.9.3",
-    "vite": "^8.3.1",
-    "vitest": "^5.0.2"
+    "vite": "^8.3.3",
+    "vitest": "^5.0.3"
   },
   "packageManager": "pnpm@10.18.0"
 }

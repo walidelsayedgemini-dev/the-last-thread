@@ -1,9 +1,35 @@
 const CACHE_NAME = 'ltt-cache-v4'
 const OFFLINE_PACK_PREFIX = 'ltt-offline-pack-v1-'
 const STAGING_PREFIX = 'ltt-offline-stage-v1-'
+const RUNTIME_CACHE = /^ltt-cache-v\d+$/
 // Runtime cache: scene art, voice clips (including audio/voice/), music and fonts enter when requested.
 const ASSET_CACHE = /\/(?:assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[^/]+|audio\/(?:voice\/)?[^/]+\.(?:mp3|ogg|wav)|fonts\/[^/]+\.woff2)$/
 const SCRIPT_ASSET = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.js$/i
+
+function appScope() {
+  const origin = self.location.origin
+  const scope = new URL(self.registration?.scope ?? `${origin}/`, `${origin}/`)
+  if (!scope.pathname.endsWith('/')) scope.pathname += '/'
+  return scope
+}
+
+function isAppUrl(url) {
+  const scope = appScope()
+  return url.origin === scope.origin && url.protocol === scope.protocol && url.pathname.startsWith(scope.pathname)
+}
+
+function isAppSource(sourceUrl) {
+  if (typeof sourceUrl !== 'string' || !sourceUrl) return false
+  try { return isAppUrl(new URL(sourceUrl)) } catch { return false }
+}
+
+function isRuntimeCache(name) {
+  return RUNTIME_CACHE.test(name)
+}
+
+function isOfflinePackCache(name) {
+  return name.startsWith(OFFLINE_PACK_PREFIX)
+}
 
 function isSingleByteRange(header) {
   return /^bytes=(?:\d*-[0-9]+|[0-9]+-\d*)$/i.test(header)
@@ -61,7 +87,7 @@ function safeCaseId(value) {
 }
 
 function statusRequest(caseId) {
-  const scope = self.registration?.scope ?? `${self.location.origin}/`
+  const scope = appScope()
   return new Request(new URL(`__ltt_offline_pack_status__/${encodeURIComponent(caseId)}`, scope).href)
 }
 
@@ -77,7 +103,10 @@ async function findOfflinePack(caseId) {
     if (!marker) continue
     try {
       const metadata = await marker.json()
-      if (metadata.caseId === caseId && Array.isArray(metadata.assets)) return { cache, metadata }
+      if (metadata.caseId !== caseId || !Array.isArray(metadata.assets)) continue
+      // New packs record their scope; accepting missing scope keeps legacy packs usable.
+      if (metadata.scope && metadata.scope !== appScope().pathname) continue
+      return { cache, metadata }
     } catch { /* Ignore incomplete/corrupt pack metadata. */ }
   }
   return undefined
@@ -111,7 +140,7 @@ async function fetchAndStore(url, stage, caseId, progress) {
 
 async function downloadOfflinePack(caseId, rawAssets, port) {
   const origin = self.location.origin
-  const scope = new URL(self.registration?.scope ?? `${origin}/`)
+  const scope = appScope()
   if (!Array.isArray(rawAssets) || rawAssets.length === 0 || rawAssets.length > 500) {
     post(port, { type: 'offline-pack-error', caseId, reason: 'worker' })
     return
@@ -165,7 +194,7 @@ async function downloadOfflinePack(caseId, rawAssets, port) {
         if (!response) throw Object.assign(new Error('storage'), { reason: 'storage' })
         await committed.put(new Request(url), response)
       }
-      const metadata = { caseId, count: assets.length, assets, savedAt: Date.now() }
+      const metadata = { caseId, count: assets.length, assets, scope: scope.pathname, savedAt: Date.now() }
       await committed.put(statusRequest(caseId), new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } }))
     } catch {
       await caches.delete(packName)
@@ -189,7 +218,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key =>
-    key !== CACHE_NAME && !key.startsWith(OFFLINE_PACK_PREFIX),
+    key !== CACHE_NAME && (isRuntimeCache(key) || key.startsWith(STAGING_PREFIX)),
   ).map(key => caches.delete(key)))).then(() => self.clients.claim()))
 })
 
@@ -197,7 +226,8 @@ self.addEventListener('message', event => {
   const data = event.data
   const port = event.ports?.[0]
   const caseId = safeCaseId(data?.caseId)
-  if (!port || !caseId) return
+  const sourceUrl = event.source?.url
+  if (!port || !caseId || !isAppSource(sourceUrl)) return
   if (data.type === 'offline-pack-status') {
     event.waitUntil(offlinePackStatus(caseId).then(status => post(port, { type: 'offline-pack-status', caseId, ...status })).catch(() =>
       post(port, { type: 'offline-pack-error', caseId, reason: 'worker' }),
@@ -208,10 +238,11 @@ self.addEventListener('message', event => {
 })
 
 async function matchOfflinePack(request) {
+  if (!isAppUrl(new URL(request.url))) return undefined
   const rangeHeader = request.headers.get('range')
   if (rangeHeader && !isSingleByteRange(rangeHeader)) return undefined
   const cacheRequest = rangeHeader ? withoutRange(request) : request
-  const names = (await caches.keys()).filter(name => name.startsWith(OFFLINE_PACK_PREFIX)).reverse()
+  const names = (await caches.keys()).filter(isOfflinePackCache).reverse()
   for (const name of names) {
     const cache = await caches.open(name)
     const response = await cache.match(cacheRequest)
@@ -224,7 +255,7 @@ self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  if (url.origin !== self.location.origin) return
+  if (!isAppUrl(url)) return
   const rangeHeader = request.headers.get('range')
 
   if (SCRIPT_ASSET.test(url.pathname)) {
@@ -266,18 +297,19 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
     event.respondWith((async () => {
-      const packaged = await matchOfflinePack(request)
-      if (packaged) return packaged
       try {
         const response = await fetch(request)
         if (response.ok) void caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()))
         return response
       } catch {
-        const cached = await caches.match(request)
+        const packaged = await matchOfflinePack(request)
+        if (packaged) return packaged
+        const cache = await caches.open(CACHE_NAME)
+        const cached = await cache.match(request)
         if (cached) return cached
-        const scope = self.registration?.scope ?? `${self.location.origin}/`
-        return await matchOfflinePack(new Request(new URL('index.html', scope).href))
-          ?? await caches.match(new URL('index.html', scope).href)
+        const indexUrl = new URL('index.html', appScope()).href
+        return await matchOfflinePack(new Request(indexUrl))
+          ?? await cache.match(indexUrl)
           ?? Response.error()
       }
     })())

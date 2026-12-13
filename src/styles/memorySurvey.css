@@ -1,0 +1,52 @@
+/* The archive plate uses CSS-pixel coordinates; markers and lettering stay readable at every scale. */
+.memory-map .survey-canvas { position:relative; direction:ltr; isolation:isolate; width:100%; min-width:0; height:clamp(315px,48vh,480px); min-height:0; block-size:clamp(315px,48vh,480px); overflow:hidden; box-sizing:border-box; padding:0; border:2px solid #c9b487; border-radius:7px; background:#d8ccaa; box-shadow:0 6px 20px #0004,inset 0 0 0 1px #6e715c; }
+.memory-map .survey-canvas::before { z-index:1; border:5px solid #f6e6bc85; background:repeating-linear-gradient(0deg,#665c4a13 0px,transparent 1px,transparent 4px),repeating-linear-gradient(90deg,#374d4730 0,transparent 1px,transparent 66px),repeating-linear-gradient(0deg,#374d4730 0,transparent 1px,transparent 66px); opacity:.60; mix-blend-mode:multiply; }
+.survey-canvas .memory-map-svg {display:block; width:100%;height:100%;touch-action:pan-y;user-select:none;}
+.survey-canvas:not([data-zoom='1']) .memory-map-svg {touch-action:none;cursor:grab;}
+.survey-marker { cursor:pointer;outline:none; }
+.survey-hit {fill:transparent;stroke:transparent;stroke-width:2;}
+.survey-ring {fill:#f9edcb;stroke:#234b4a;stroke-width:1.4;}
+.survey-face {fill:#255457;}
+.survey-marker.selected .survey-ring {stroke:#8d3229;stroke-width:2.5;}
+.survey-marker.selected .survey-face {fill:#983f32;}
+.survey-marker:focus-visible .survey-hit {fill:#f8f0cf94;stroke:#141f25;stroke-width:2.2;}
+.survey-marker:hover .survey-ring {stroke-width:3;}
+.survey-star {fill:#f8e7b9;}
+.survey-count {font:750 16px/1 Cairo,sans-serif;fill:#fff4d4;pointer-events:none;}
+.survey-caption {font:780 12px/1 Cairo,sans-serif;fill:#233431;stroke:#f5e8c4;stroke-width:3.5px;paint-order:stroke;stroke-linejoin:round;pointer-events:none;direction:rtl;}
+.survey-sea-label {font:600 16px/1 Cairo,sans-serif;fill:#285d5e;paint-order:stroke;stroke:#a3c3ac;stroke-width:1.5px;direction:rtl;}
+.survey-compass {position:absolute;z-index:1;pointer-events:none;left:10px;top:8px;color:#263f3b;font:bold 11px/1.1 serif;text-align:center;background:#f6e9c7c4;border-radius:14px 14px 3px 3px;padding:3px 4px 4px;border:1px solid #5b746866;}
+.survey-compass i {display:block;width:13px;height:20px;margin-top:2px;background:linear-gradient(to right,#324b43 50%,#b38c58 50%);clip-path:polygon(50% 0,100% 100%,50% 73%,0 100%);}
+.survey-readout {position:absolute;bottom:6px;left:7px;z-index:1;padding:2px 7px;direction:rtl;color:#514c3e;background:#f0e2bded;border:1px solid #7d7f6555;font:700 10px/1.5 Cairo,sans-serif;pointer-events:none;}
+.survey-sheet[hidden] {display:none!important;}
+.survey-sheet {position:absolute;bottom:7px;inset-inline:7px;z-index:3;max-height:85%;width:min(360px,calc(100% - 14px));margin-inline:auto;display:flex;flex-direction:column;overflow:hidden;border:1px solid #c2a77a;border-radius:8px;background:#182626;color:#fae9c7;box-shadow:0 6px 26px #10222177;}
+.survey-sheet header {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:2px 12px 2px 3px;border-bottom:1px solid #546660;}
+.survey-sheet button {min-width:44px;min-height:44px;font:inherit;color:inherit;cursor:pointer;}
+.survey-close {border:none;background:transparent;font:24px/1 sans-serif!important;}
+.survey-members {display:grid;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px;}
+.survey-members button {padding:7px 9px;text-align:start;background:transparent;border:0;border-bottom:1px solid #d1c39830;}
+.survey-members button[aria-pressed='true'] {color:#ffdf98;background:#d7b67518;}
+.survey-sheet button:focus-visible {outline:2px solid #f4dd9d;outline-offset:-3px;}
+@media (min-width:760px){ .survey-caption {font-size:13px;} }
+@media (max-width:380px){ .memory-map .survey-canvas { height:295px;block-size:295px; } }
+
+.survey-canvas {--folio-width:0px; --folio-height:67px;container-type:inline-size;}
+.survey-canvas .memory-map-svg {position:absolute;right:0;top:0;width:calc(100% - var(--folio-width));height:calc(100% - var(--folio-height));}
+.survey-dossier {position:absolute;z-index:1;bottom:0;left:0;right:0;min-height:0;height:var(--folio-height);overflow:hidden;background:#192c2b;color:#f3e8ce;border-top:1px solid #a38a65;display:flex;align-items:stretch;}
+.survey-dossier img {display:block;flex:0 0 78px;width:78px;min-width:0;height:100%;object-fit:cover;filter:saturate(.82);}
+.survey-card-copy {min-width:0;display:flex;flex:1;flex-direction:column;justify-content:center;padding:3px 10px;line-height:1.5;}
+.survey-card-copy small {font:650 10px/1.45 Cairo,sans-serif!important;color:#d3b47d!important;}
+.survey-card-copy strong {font:750 14px/1.45 Cairo,sans-serif;color:#fff2d0;}
+.survey-card-copy p {display:none;}
+.survey-card-copy bdi {margin-top:1px;color:#c6d3bf;font:10px/1.3 ui-monospace,monospace;align-self:flex-start;}
+.survey-readout {left:calc(var(--folio-width) + 7px);bottom:calc(var(--folio-height) + 7px);}
+.survey-compass {left:calc(var(--folio-width) + 10px);}
+@media (min-width:820px){
+ .survey-canvas {--folio-width:clamp(185px,23%,245px);--folio-height:0px;}
+ .survey-dossier {width:var(--folio-width);right:auto;top:0;height:100%;border-top:none;border-right:2px solid #9e8765;flex-direction:column;}
+ .survey-dossier img {width:100%;height:45%;flex:0 0 45%;}
+ .survey-card-copy {padding:12px 14px;gap:4px;justify-content:flex-start;}
+ .survey-card-copy strong {font-size:18px;}
+ .survey-card-copy p {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#e0d5b9;font-size:12px;line-height:1.6;}
+ .survey-card-copy bdi {margin-top:auto;padding-top:6px;}
+}

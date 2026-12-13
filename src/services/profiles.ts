@@ -17,8 +17,21 @@ import type { StorageAdapter } from './storage'
 
 export const MAX_PROFILES = 36
 export const PROGRESS_VERSION = 11
+/** Defensive ceiling for portable profile JSON before a browser reads it into memory. */
+export const MAX_PROFILE_IMPORT_BYTES = 1_000_000
+/** Parser-side guard for callers that already have the JSON text in memory. */
+export const MAX_PROFILE_IMPORT_CHARS = MAX_PROFILE_IMPORT_BYTES
+export const PROFILE_IMPORT_TOO_LARGE_MESSAGE = 'ملف الحفظ كبير جداً؛ الحد الأقصى مليون بايت'
 const INDEX_KEY = 'ltt.profiles.index'
 const profileKey = (id: string) => `ltt.profile.${id}`
+const MAX_LIST_ITEMS = 5_000
+const MAX_CASES = 100
+const MAX_TEXT_LENGTH = 120
+const MAX_COORDINATE = 100_000
+const MAX_STORY_MINUTES = 10 * 365 * 24 * 60
+const MAX_PLAY_MS = 10 * 365 * 24 * 60 * 60 * 1000
+/** `offended.untilMinute` is story elapsed time in story mode but an epoch minute in realistic mode. */
+const MAX_CLOCK_MINUTES = 8_640_000_000_000_000 / 60_000
 
 export type Gender = 'male' | 'female'
 
@@ -135,15 +148,17 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
     out.stats = out.stats ?? { photos: 0, hints: 0, wrongAccusations: 0 }
     v = 2
   }
-  const caseId = typeof out.caseId === 'string' ? out.caseId : 'case01'
-  const base = newProgress((out.mode as GameMode) ?? mode, caseId)
+  const caseId = typeof out.caseId === 'string' && out.caseId.trim() ? out.caseId.slice(0, MAX_TEXT_LENGTH) : 'case01'
+  const progressMode: GameMode = out.mode === 'realistic' ? 'realistic' : out.mode === 'story' ? 'story' : mode
+  const base = newProgress(progressMode, caseId)
   const c = (out.case ?? {}) as Partial<CaseSnapshot>
   const migratedCase = cleanSnapshot(c)
-  const rawCases = out.cases && typeof out.cases === 'object' ? out.cases as Record<string, unknown> : {}
-  const rawMailbox = out.mailbox && typeof out.mailbox === 'object' ? out.mailbox as Record<string, unknown> : {}
+  const rawCases = record(out.cases)
+  const rawMailbox = record(out.mailbox)
+  const rawCaseEntries = safeEntries(rawCases, MAX_CASES)
   const delivered = new Set(strings(rawMailbox.delivered))
   const read = new Set(strings(rawMailbox.read))
-  for (const snapshot of [migratedCase, ...Object.values(rawCases)]) {
+  for (const snapshot of [migratedCase, ...rawCaseEntries.map(([, value]) => value)]) {
     if (!snapshot || typeof snapshot !== 'object') continue
     for (const flag of strings((snapshot as { flags?: unknown }).flags)) {
       const got = flag.match(/^lt_got_(.+)$/)
@@ -155,42 +170,47 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
   read.forEach(id => delivered.add(id))
   const mailbox = { delivered: [...delivered], read: [...read] }
   const cases: Record<string, CaseSnapshot> = { ...base.cases, [caseId]: migratedCase }
-  for (const [id, value] of Object.entries(rawCases)) {
+  for (const [id, value] of rawCaseEntries) {
     if (id === caseId || !value || typeof value !== 'object') continue
     const x = value as Partial<CaseSnapshot>
     cases[id] = cleanSnapshot(x)
   }
   const legacyStats = normalizeStats(out.stats)
-  const rawCaseStats = out.caseStats && typeof out.caseStats === 'object' ? out.caseStats as Record<string, unknown> : {}
-  const caseStats: Record<string, ProgressStats> = Object.fromEntries(
-    Object.entries(rawCaseStats).map(([id, value]) => [id, normalizeStats(value)]),
-  )
+  const rawCaseStats = record(out.caseStats)
+  const caseStats: Record<string, ProgressStats> = Object.create(null) as Record<string, ProgressStats>
+  for (const [id, value] of safeEntries(rawCaseStats, MAX_CASES)) caseStats[id] = normalizeStats(value)
   for (const id of Object.keys(cases)) caseStats[id] ??= id === caseId ? legacyStats : newProgressStats()
   caseStats[caseId] ??= legacyStats
   const penalty = Number(out.penaltyMs)
-  const rawReplayCases = out.replayCases && typeof out.replayCases === 'object' ? out.replayCases as Record<string, unknown> : {}
+  const rawReplayCases = record(out.replayCases)
   const replayCases: Record<string, CaseSnapshot> = {}
-  for (const [id, value] of Object.entries(rawReplayCases).slice(0, 20)) {
+  for (const [id, value] of safeEntries(rawReplayCases, 20)) {
     if (value && typeof value === 'object') replayCases[id] = cleanSnapshot(value as Partial<CaseSnapshot>)
   }
-  const rawReplayStats = out.replayCaseStats && typeof out.replayCaseStats === 'object' ? out.replayCaseStats as Record<string, unknown> : {}
-  const replayCaseStats = Object.fromEntries(Object.entries(rawReplayStats).slice(0, 20).map(([id, value]) => [id, normalizeStats(value)]))
+  const rawReplayStats = record(out.replayCaseStats)
+  const replayCaseStats: Record<string, ProgressStats> = Object.create(null) as Record<string, ProgressStats>
+  for (const [id, value] of safeEntries(rawReplayStats, 20)) replayCaseStats[id] = normalizeStats(value)
   const activeRun = out.activeRun === 'replay' && replayCases[caseId] ? 'replay' : 'main'
-  const rawMainRun = out.mainRun && typeof out.mainRun === 'object' ? out.mainRun as Partial<RunBookmark> : undefined
+  const rawMainRun = out.mainRun && typeof out.mainRun === 'object' && !Array.isArray(out.mainRun)
+    ? out.mainRun as Record<string, unknown>
+    : undefined
   const mainRun = rawMainRun ? {
     storyMinutes: Math.max(0, Number(rawMainRun.storyMinutes) || 0),
     penaltyMs: Math.max(0, Number(rawMainRun.penaltyMs) || 0),
-    position: { ...base.position, ...(rawMainRun.position ?? {}) },
+    position: cleanPosition(rawMainRun.position, base.position),
   } : undefined
   const expedition = Object.prototype.hasOwnProperty.call(out, 'expedition')
     ? normalizeExpedition(out.expedition)
     : undefined
   return {
     ...base, ...(out as Partial<Progress>), v: PROGRESS_VERSION,
+    caseId, mode: progressMode,
+    storyMinutes: boundedNumber(out.storyMinutes, 0, MAX_STORY_MINUTES),
+    playMs: boundedNumber(out.playMs, 0, MAX_PLAY_MS),
     penaltyMs: Number.isFinite(penalty) ? Math.min(7 * 86_400_000, Math.max(0, penalty)) : 0,
     activeRun, replayCases, replayCaseStats, mainRun,
     case: migratedCase, cases,
-    position: { ...base.position, ...((out.position as object) ?? {}) },
+    position: cleanPosition(out.position, base.position),
     stats: caseStats[caseId], caseStats,
     achievements: strings(out.achievements), mailbox,
     tutorial: { completed: Boolean((out.tutorial as { completed?: unknown } | undefined)?.completed) },
@@ -198,7 +218,45 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
   }
 }
 
-const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [])
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function safeEntries(value: Record<string, unknown>, limit: number): [string, unknown][] {
+  const result: [string, unknown][] = []
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key) || key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    result.push([key, value[key]])
+    if (result.length >= limit) break
+  }
+  return result
+}
+
+function strings(x: unknown, limit = MAX_LIST_ITEMS): string[] {
+  if (!Array.isArray(x)) return []
+  const result: string[] = []
+  for (const value of x) {
+    if (typeof value === 'string') result.push(value.slice(0, MAX_TEXT_LENGTH))
+    if (result.length >= limit) break
+  }
+  return result
+}
+
+function cleanPosition(value: unknown, fallback: Progress['position']): Progress['position'] {
+  const position = record(value)
+  const number = (candidate: unknown, base: number): number =>
+    typeof candidate === 'number' && Number.isFinite(candidate)
+      ? Math.min(MAX_COORDINATE, Math.max(-MAX_COORDINATE, candidate))
+      : base
+  return {
+    zone: position.zone === 'city' ? 'city' : position.zone === 'abis' ? 'abis' : fallback.zone,
+    x: number(position.x, fallback.x), z: number(position.z, fallback.z), yaw: number(position.yaw, fallback.yaw),
+  }
+}
+
+function boundedNumber(value: unknown, fallback: number, max: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : fallback
+}
 
 function cleanSnapshot(c: Partial<CaseSnapshot>): CaseSnapshot {
   return {
@@ -206,31 +264,31 @@ function cleanSnapshot(c: Partial<CaseSnapshot>): CaseSnapshot {
     hotspots: strings(c.hotspots), seenChoices: strings(c.seenChoices), reviewedEvidence: strings(c.reviewedEvidence) as NonNullable<CaseSnapshot['reviewedEvidence']>,
     ...(Array.isArray(c.threads) ? { threads: cleanThreads(c.threads) } : {}),
     caseLog: cleanCaseLog(c.caseLog),
-    evidence: Array.isArray(c.evidence) ? c.evidence.filter(e => e && typeof e.id === 'string').map(e => ({ id: e.id, at: Number(e.at) || 0 })) : [],
-    offended: Array.isArray(c.offended) ? c.offended.filter(x => x && typeof x.character === 'string').map(x => ({ character: x.character as never, untilEvidence: Number(x.untilEvidence) || 0, untilMinute: Number(x.untilMinute) || 0 })) : [],
+    evidence: Array.isArray(c.evidence) ? c.evidence.slice(0, MAX_LIST_ITEMS).filter(e => e && typeof e.id === 'string').map(e => ({ id: e.id.slice(0, MAX_TEXT_LENGTH) as EvidenceId, at: boundedNumber(e.at, 0, MAX_PLAY_MS) })) : [],
+    offended: Array.isArray(c.offended) ? c.offended.slice(0, MAX_LIST_ITEMS).filter(x => x && typeof x.character === 'string').map(x => ({ character: x.character as never, untilEvidence: boundedNumber(x.untilEvidence, 0, MAX_PLAY_MS), untilMinute: boundedNumber(x.untilMinute, 0, MAX_CLOCK_MINUTES) })) : [],
   }
 }
 
 function cleanThreads(value: unknown): NonNullable<CaseSnapshot['threads']> {
   if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
+  return value.slice(0, MAX_LIST_ITEMS).flatMap(item => {
     if (!item || typeof item !== 'object') return []
     const thread = item as { deduction?: unknown; pair?: unknown }
     if (typeof thread.deduction !== 'string' || !Array.isArray(thread.pair) || thread.pair.length !== 2 || thread.pair.some(id => typeof id !== 'string')) return []
-    return [{ deduction: thread.deduction as DeductionId, pair: [thread.pair[0] as EvidenceId, thread.pair[1] as EvidenceId] }]
+    return [{ deduction: thread.deduction.slice(0, MAX_TEXT_LENGTH) as DeductionId, pair: [String(thread.pair[0]).slice(0, MAX_TEXT_LENGTH) as EvidenceId, String(thread.pair[1]).slice(0, MAX_TEXT_LENGTH) as EvidenceId] }]
   })
 }
 
 function cleanCaseLog(value: unknown): CaseLogEntry[] {
   if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
+  return value.slice(0, MAX_LIST_ITEMS).flatMap(item => {
     if (!item || typeof item !== 'object') return []
     const entry = item as Record<string, unknown>
     if (!['dialogue', 'evidence', 'deduction'].includes(String(entry.kind)) || typeof entry.id !== 'string' || !entry.id.trim()) return []
     if (typeof entry.at !== 'number' || !Number.isFinite(entry.at) || typeof entry.hour !== 'number' || !Number.isFinite(entry.hour)) return []
     const hour = ((entry.hour % 24) + 24) % 24
     const place = typeof entry.place === 'string' && entry.place.length <= 80 ? entry.place as PlaceId : undefined
-    return [{ kind: entry.kind as CaseLogEntry['kind'], id: entry.id.slice(0, 120), at: entry.at, hour, ...(place ? { place } : {}) }]
+    return [{ kind: entry.kind as CaseLogEntry['kind'], id: entry.id.slice(0, MAX_TEXT_LENGTH), at: entry.at, hour, ...(place ? { place } : {}) }]
   }).slice(-500)
 }
 
@@ -365,15 +423,27 @@ export class ProfileService {
 
   /** Import a backup into a free slot. Throws a user-readable Arabic message on failure. */
   importProfile(json: string): Profile {
-    let doc: { app?: string; profile?: Profile }
+    if (typeof json !== 'string' || json.length > MAX_PROFILE_IMPORT_CHARS) throw new Error(PROFILE_IMPORT_TOO_LARGE_MESSAGE)
+    let doc: unknown
     try {
       doc = JSON.parse(json)
     } catch {
       throw new Error('الملف غير صالح')
     }
-    if (doc.app !== 'the-last-thread' || !doc.profile?.avatar) throw new Error('هذا ليس ملف حفظ للعبة')
-    const created = this.create(doc.profile.avatar, doc.profile.progress?.mode === 'realistic' ? 'realistic' : 'story')
-    const progress = migrate(doc.profile.progress)
+    const envelope = record(doc)
+    const imported = record(envelope.profile)
+    const importedProgress = record(imported.progress)
+    if (envelope.app !== 'the-last-thread' || !Object.keys(imported).length || !Object.keys(record(imported.avatar)).length || !Object.keys(importedProgress).length) {
+      throw new Error('هذا ليس ملف حفظ للعبة')
+    }
+    let progress: Progress
+    try {
+      // Complete migration before create() so rejected input cannot consume a slot or touch storage.
+      progress = migrate(importedProgress, importedProgress.mode === 'realistic' ? 'realistic' : 'story')
+    } catch {
+      throw new Error('الملف غير صالح')
+    }
+    const created = this.create(imported.avatar as Partial<Avatar>, progress.mode)
     this.storage.set(profileKey(created.id), JSON.stringify({ ...created, progress }))
     return { ...created, progress }
   }
