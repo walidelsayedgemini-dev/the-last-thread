@@ -111,6 +111,12 @@ try {
     await page.waitForTimeout(400)
     if (process.env.DEBUG_UI) console.log('drawer events', await page.evaluate(() => window.__drawerEvents))
   }
+  // Chromium may expose the pre-modal computed style until the resumed scene gets its next layout.
+  // Wait for the real interactive state, then still verify both the CSS contract and actual touch swipes.
+  await page.waitForFunction(() => {
+    const handle = document.querySelector('.inv-drawer-handle')
+    return handle && !handle.closest('[inert]') && handle.getBoundingClientRect().width > 0 && getComputedStyle(handle).touchAction === 'none'
+  }, null, { timeout: 5000 })
   check(await page.locator('.inv-drawer-handle').evaluate(el => getComputedStyle(el).touchAction === 'none'), 'drawer handle owns the drag gesture instead of browser scrolling')
   await dragHandle(-160)
   check(await page.locator('.inv-drawer').evaluate(el => el.classList.contains('open')), 'real touch swipe opens the drawer')
