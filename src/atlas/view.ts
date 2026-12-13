@@ -101,6 +101,8 @@ class AtlasOverlay {
   private readonly heading = make('h1', 'atlas-title', 'دفتر الأثر')
   private readonly main = make('main', 'atlas-main')
   private readonly nav = make('nav', 'atlas-chapter-list')
+  private thumbObserver?: IntersectionObserver
+  private readonly requestedThumbs = new Set<string>()
   private readonly notice = make('p', 'atlas-sr-only')
   private readonly search = document.createElement('input')
   private readonly district = document.createElement('select')
@@ -285,6 +287,7 @@ class AtlasOverlay {
   private close(): void {
     if (this.didClose) return
     this.didClose = true
+    this.thumbObserver?.disconnect()
     this.dialog.removeEventListener('close', this.closeHandler)
     if (this.dialog.open) this.dialog.close()
     this.dialog.remove()
@@ -362,6 +365,19 @@ class AtlasOverlay {
   }
 
   private renderChapters(): void {
+    this.thumbObserver?.disconnect()
+    // Native lazy images in a horizontal rail may fetch several screens ahead on a phone.
+    this.thumbObserver = typeof IntersectionObserver === 'function' && matchMedia('(max-width: 760px)').matches
+      ? new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          const image = entry.target as HTMLImageElement
+          if (!entry.isIntersecting || !image.dataset.thumbSrc) continue
+          this.requestedThumbs.add(image.dataset.thumbSrc)
+          image.src = image.dataset.thumbSrc
+          delete image.dataset.thumbSrc
+          this.thumbObserver?.unobserve(image)
+        }
+      }, { root: this.nav, rootMargin: '0px 56px' }) : undefined
     this.nav.replaceChildren()
     chapters.forEach(chapter => {
       const unlocked = this.chapterUnlocked(chapter.id)
@@ -378,7 +394,12 @@ class AtlasOverlay {
 		const src = chapterThumb(chapter.id)
 		if (src) {
 			const image = document.createElement('img')
-			image.src = src
+			if (!this.thumbObserver || this.requestedThumbs.has(src) || chapter.id === this.selectedChapterId) {
+					image.src = src
+				} else {
+					image.dataset.thumbSrc = src
+					this.thumbObserver.observe(image)
+				}
 			image.alt = ''
 			image.width = 320
 			image.height = 180
