@@ -31,6 +31,22 @@ export interface ExpeditionArc {
   ending: string
   placeIds: string[]
 }
+/** Persisted investigative-board state; board content remains in episode dossiers. */
+export interface ExpeditionThreadBoard {
+  inspected: string[]
+  picks: Record<string, number>
+  linked: boolean
+  hints: number
+  follow?: 'private' | 'copy'
+}
+export interface ExpeditionThreadResume {
+  episodeId: string
+  page: 'place' | 'board'
+  placeId?: string
+  placeName?: string
+  evidenceTitle?: string
+  note?: string
+}
 export interface ExpeditionEpisode {
   id: string
   title: string
@@ -60,6 +76,9 @@ export interface ExpeditionProgress {
   hints: Record<string, number>
   bookmarks: Record<string, string>
   decisions: Record<string, string>
+  threadBoards: Record<string, ExpeditionThreadBoard>
+  threadResume?: ExpeditionThreadResume
+  threadMail: string[]
   updatedAt: number
 }
 export interface ExpeditionBadge { id: string; title: string; description: string; unlocked: boolean }

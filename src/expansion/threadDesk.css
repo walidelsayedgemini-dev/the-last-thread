@@ -1,0 +1,122 @@
+/* Thread desk — واجهة فحص أرشيفية RTL، محصورة داخل الجذر ولا تفرض تمريراً أفقياً. */
+.thread-desk {
+  --thread-ink: #241810;
+  --thread-night: #121417;
+  --thread-paper: #eadfc6;
+  --thread-paper-ink: #33261d;
+  --thread-gold: #d8b56f;
+  --thread-gold-soft: #f0d69e;
+  --thread-red: #b44436;
+  --thread-red-hot: #ef8069;
+  --thread-teal: #6fa59c;
+  --thread-bone: #f3ebdc;
+  --thread-muted: #b9aa99;
+  --thread-rule: #725942;
+  display: block;
+  min-width: 0;
+  color: var(--thread-bone);
+  background: radial-gradient(circle at 88% 3%, #82512725, transparent 28rem), radial-gradient(circle at 7% 18%, #235d6322, transparent 26rem), linear-gradient(145deg, #100d0b, var(--thread-night) 54%, #0c1112);
+  direction: rtl;
+  font-family: var(--font, 'Cairo', sans-serif);
+  overflow-x: clip;
+}
+.thread-desk *, .thread-desk *::before, .thread-desk *::after { box-sizing: border-box; }
+.thread-desk button { font: inherit; }
+.thread-desk button:not(:disabled) { cursor: pointer; }
+.thread-desk button:disabled { cursor: not-allowed; opacity: .5; }
+.thread-desk :focus-visible { outline: 3px solid var(--thread-gold-soft); outline-offset: 3px; }
+.thread-content-root { width: min(1380px, 100%); min-height: 100%; margin: 0 auto; padding: clamp(18px, 4vw, 52px) clamp(12px, 5vw, 72px) max(32px, env(safe-area-inset-bottom)); }
+.thread-header { position: relative; display: grid; gap: 8px; padding: 18px clamp(12px, 3vw, 30px) 22px; border: 1px solid #f1d19828; border-top: 4px solid var(--thread-red); background: linear-gradient(135deg, #302118e8, #171719ec 72%); box-shadow: 0 18px 42px #0006; }
+.thread-header::after { position: absolute; inset: 10px; border: 1px solid #f2d89d13; content: ''; pointer-events: none; }
+.thread-header > * { position: relative; z-index: 1; }
+.thread-kicker, .thread-card-kind { margin: 0; color: var(--thread-gold); font-size: .78rem; font-weight: 800; letter-spacing: .08em; }
+.thread-heading { margin: 0; color: var(--thread-bone); font-family: var(--display, 'Reem Kufi', sans-serif); font-size: clamp(1.8rem, 5vw, 3.8rem); line-height: 1.15; }
+.thread-question, .thread-instruction { max-width: 78ch; margin: 0; line-height: 1.9; }
+.thread-question { color: var(--thread-gold-soft); font-weight: 800; }
+.thread-instruction { margin-block: 18px 12px; color: var(--thread-muted); }
+.thread-header-actions { position: absolute !important; inset-block-start: 18px; inset-inline-start: 18px; }
+.thread-button { min-height: 48px; border: 1px solid var(--thread-rule); border-inline-start: 4px solid var(--thread-red); padding: 9px 15px; color: var(--thread-bone); background: #32241a; font-weight: 800; line-height: 1.35; transition: transform .15s ease, border-color .15s ease, background-color .15s ease; }
+.thread-button:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--thread-gold); background: #4b2e1e; }
+.thread-button-primary { border-color: var(--thread-red-hot); background: var(--thread-red); color: #fff; }
+.thread-button-quiet { border-inline-start-color: var(--thread-rule); color: var(--thread-muted); background: transparent; }
+.thread-zoom-toggle { border-inline-start-color: var(--thread-gold); }
+.thread-workbench { display: grid; gap: 14px; }
+.thread-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 13px; border: 1px solid #fff2; border-inline-start: 3px solid var(--thread-gold); background: #171719d9; }
+.thread-status { margin: 0; color: var(--thread-muted); font-size: .9rem; }
+.thread-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+/* التكبير يوسّع مساحة البطاقة بدل تكبير الرسم بقصّه أو إخراجه من الحاوية. */
+.thread-workbench.is-zoomed .thread-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.thread-card { display: grid; min-width: 0; gap: 10px; align-content: start; padding: 14px; border: 1px solid #e6bf7430; border-top: 3px solid var(--thread-gold); background: linear-gradient(155deg, #2b211bdd, #171719f1); box-shadow: 0 14px 28px #0005; }
+.thread-card.is-locked { border-top-color: #635b51; }
+.thread-card.is-inspected { border-top-color: var(--thread-teal); }
+.thread-card.has-pick { border-color: #dfb768aa; box-shadow: 0 0 0 2px #d4a95528, 0 14px 28px #0005; }
+.thread-card-header { display: flex; align-items: start; gap: 10px; min-width: 0; }
+.thread-card-header h2, .thread-connect h2, .thread-hints h2, .thread-success h3, .thread-selected h3 { margin: 2px 0 0; font-family: var(--display, 'Reem Kufi', sans-serif); line-height: 1.3; }
+.thread-card-header h2 { min-width: 0; font-size: 1.22rem; overflow-wrap: anywhere; }
+.thread-card-number { display: grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; border: 1px solid var(--thread-gold); color: var(--thread-gold-soft); font: 700 1rem ui-monospace, monospace; direction: ltr; }
+.thread-source { margin: 0; color: var(--thread-muted); font-size: .84rem; line-height: 1.55; }
+.thread-locked, .thread-sealed { display: grid; gap: 10px; align-content: start; min-height: 150px; padding: 14px; border: 1px dashed #9e876a7a; background: #171514aa; }
+.thread-locked p, .thread-sealed p { margin: 0; color: var(--thread-muted); line-height: 1.8; }
+.thread-mark-figure { min-width: 0; margin: 0; padding: 10px; color: var(--thread-paper-ink); background: #d7c8aa; box-shadow: 4px 5px 0 #07060699, inset 0 0 28px #7355322e; }
+.thread-authored-mark { display: block; width: 100%; height: auto; max-width: 100%; overflow: visible; }
+.thread-mark-figure figcaption { margin: 7px 2px 0; color: #574432; font-size: .78rem; line-height: 1.55; }
+.thread-workbench.is-zoomed .thread-mark-figure { padding: 15px; }
+.thread-workbench.is-zoomed .thread-mark-figure figcaption { font-size: .86rem; }
+.thread-lines { min-width: 0; margin: 0; padding: 10px; border: 1px solid #ffffff18; }
+.thread-lines legend { max-width: 100%; padding-inline: 5px; color: var(--thread-muted); font-size: .82rem; line-height: 1.5; }
+.thread-line-list { display: grid; gap: 6px; }
+.thread-line { display: block; width: 100%; min-height: 48px; padding: 9px 10px; border: 1px solid #5e4d3d; color: #eadfcf; text-align: start; background: #1c1816; line-height: 1.55; }
+.thread-line:hover:not(:disabled), .thread-line.is-selected { border-color: var(--thread-gold); background: #4a341f; }
+.thread-line.is-selected { box-shadow: inset 4px 0 var(--thread-gold); color: #fff3d1; }
+.thread-remove { width: 100%; margin-top: 7px; font-size: .84rem; }
+.thread-connect, .thread-hints { display: grid; gap: 9px; padding: 17px; border: 1px solid #d8b66b55; background: linear-gradient(150deg, #322515, #1a1716); }
+.thread-connect h2, .thread-hints h2 { font-size: 1.35rem; }
+.thread-connect > p, .thread-hints > p { margin: 0; color: var(--thread-muted); line-height: 1.8; }
+.thread-connect.is-linked { border-color: #75bd9b99; background: linear-gradient(150deg, #17372e, #14251f); }
+.thread-selected { display: grid; gap: 8px; }
+.thread-selected h3 { font-size: 1.1rem; color: var(--thread-gold-soft); }
+.thread-selected-readings { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; min-width: 0; }
+.thread-selected-reading { min-width: 0; padding: 12px; border: 1px solid #c9995e88; border-inline-start: 4px solid var(--thread-red); background: #170f0eaa; }
+.thread-selected-reading h4 { margin: 0 0 5px; color: var(--thread-gold-soft); font-size: 1rem; }
+.thread-selected-reading p { margin: 0; color: #fff0db; line-height: 1.8; overflow-wrap: anywhere; }
+.thread-red-thread { position: absolute; z-index: 1; inset-inline: 42%; top: 50%; height: 5px; border-radius: 9px; background: var(--thread-red-hot); box-shadow: 0 0 0 2px #611f1a, 0 0 12px #ef806988; pointer-events: none; }
+.thread-connect-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.thread-feedback { margin: 0; padding: 11px 14px; border: 1px solid #e0b77352; border-inline-start: 4px solid var(--thread-gold); color: var(--thread-gold-soft); background: #3c2c1b; line-height: 1.75; }
+.thread-feedback-error { border-color: #ef806977; border-inline-start-color: var(--thread-red-hot); color: #ffd0c5; background: #461e1d; }
+.thread-feedback-success { border-color: #75bd9b88; border-inline-start-color: #75bd9b; color: #d1f0de; background: #17382f; }
+.thread-success { display: grid; gap: 5px; padding: 13px; border: 1px solid #75bd9b99; border-inline-start: 5px solid #75bd9b; color: #d4f1df; background: #1b4739; }
+.thread-success h3 { color: #ecffe7; font-size: 1.15rem; }
+.thread-success p { margin: 0; line-height: 1.85; }
+.thread-hints { border-color: #8d704681; background: #201b17; }
+.thread-hint { margin: 0; padding: 9px 11px; border-inline-start: 3px solid var(--thread-gold); color: #f3d9a8 !important; background: #3c2e1b; line-height: 1.7; }
+@media (max-width: 980px) {
+  .thread-cards, .thread-workbench.is-zoomed .thread-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+  .thread-content-root { padding-inline: 10px; }
+  .thread-header { padding: 16px 12px 64px; }
+  .thread-header-actions { inset-block-start: auto; inset-block-end: 12px; inset-inline: 12px; }
+  .thread-header-actions .thread-button { width: 100%; }
+  .thread-cards, .thread-workbench.is-zoomed .thread-cards { grid-template-columns: 1fr; }
+  .thread-card { padding: 12px; }
+  .thread-toolbar, .thread-connect-actions { align-items: stretch; flex-direction: column; }
+  .thread-toolbar .thread-button, .thread-connect-actions .thread-button { width: 100%; }
+  .thread-selected-readings { grid-template-columns: 1fr; gap: 10px; }
+  .thread-red-thread { position: static; justify-self: center; width: 5px; height: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thread-desk *, .thread-desk *::before, .thread-desk *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Keep controls in document flow even when the player enlarges the Arabic text. */
+.thread-header-actions { position: static !important; }
+.thread-header { padding-block-end: 18px; }
+.thread-authored-mark { max-width: 76%; margin-inline: auto; }
+.thread-workbench.is-zoomed .thread-authored-mark { max-width: 100%; }
+.thread-workbench.is-zoomed .thread-mark-figure { padding: 6px; }
+.thread-red-thread { inset-inline: calc(50% - 15px); }
+@media(max-width:650px) {
+  .thread-selected-reading:first-child { grid-row: 1; }
+  .thread-red-thread { grid-row: 2; }
+  .thread-selected-reading:nth-child(2) { grid-row: 3; }
+}

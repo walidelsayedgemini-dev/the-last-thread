@@ -67,6 +67,11 @@ jobs:
       - name: Alexandria expedition mobile and profile regression
         run: BASE=http://127.0.0.1:4173/ node scripts/expansion-smoke.mjs
 
+      - name: Evidence workbench, continuity and branching letters
+        run: |
+          node scripts/thread-desk-smoke.mjs
+          node scripts/thread-epilogue.mjs
+
       - name: Classroom two-isolated-browser integration (local only)
         run: BASE=http://127.0.0.1:4173/ node scripts/expansion-room-smoke.mjs
 
