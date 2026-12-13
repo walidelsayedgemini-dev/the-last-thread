@@ -226,6 +226,11 @@ try {
   console.log(`ui-audit: PASS — ${checks.length} checks, phone/320/landscape/desktop screenshots in ${out}`)
 } catch (error) {
   await lastPage?.screenshot({ path: `${out}/failure.png` }).catch(() => {})
+  const diagnostics = await lastPage?.evaluate(() => {
+    const handle = document.querySelector('.inv-drawer-handle')
+    return { viewport: [innerWidth, innerHeight], mobileSheet: matchMedia('(max-width: 560px)').matches, touchAction: handle && getComputedStyle(handle).touchAction, handle: handle?.outerHTML, active: document.activeElement?.className }
+  }).catch(() => undefined)
+  console.error('ui-audit diagnostics', { browser: browser?.version(), ...diagnostics })
   console.error(error)
   process.exitCode = 1
 } finally {
