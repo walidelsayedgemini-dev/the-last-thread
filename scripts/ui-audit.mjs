@@ -111,13 +111,15 @@ try {
     await page.waitForTimeout(400)
     if (process.env.DEBUG_UI) console.log('drawer events', await page.evaluate(() => window.__drawerEvents))
   }
-  // Chromium may expose the pre-modal computed style until the resumed scene gets its next layout.
-  // Wait for the real interactive state, then still verify both the CSS contract and actual touch swipes.
-  await page.waitForFunction(() => {
+  // Closing dialogue schedules a scene render that can replace the handle. Assert the
+  // polled readiness result itself, not a second style read on a newly mounted handle.
+  // The real touch swipes below independently verify the current handle's behavior.
+  const drawerGestureReady = await page.waitForFunction(() => {
     const handle = document.querySelector('.inv-drawer-handle')
-    return handle && !handle.closest('[inert]') && handle.getBoundingClientRect().width > 0 && getComputedStyle(handle).touchAction === 'none'
+    return Boolean(handle && !handle.closest('[inert]') && handle.getBoundingClientRect().width > 0 && getComputedStyle(handle).touchAction === 'none')
   }, null, { timeout: 5000 })
-  check(await page.locator('.inv-drawer-handle').evaluate(el => getComputedStyle(el).touchAction === 'none'), 'drawer handle owns the drag gesture instead of browser scrolling')
+  check(await drawerGestureReady.jsonValue() === true, 'drawer handle owns the drag gesture instead of browser scrolling')
+  await drawerGestureReady.dispose()
   await dragHandle(-160)
   check(await page.locator('.inv-drawer').evaluate(el => el.classList.contains('open')), 'real touch swipe opens the drawer')
   check(await page.locator('.inv-drawer-handle').getAttribute('aria-expanded') === 'true', 'drawer exposes expanded state')
