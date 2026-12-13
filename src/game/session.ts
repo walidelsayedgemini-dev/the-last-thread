@@ -12,6 +12,7 @@ import type { EventsDb } from '../services/eventsDb'
 import type { Hint, HintService } from '../services/hints'
 import { cleanHintCases, type HintProgress } from '../services/hintHistory'
 import { newProgressStats, type Profile, type ProfileService, type Progress } from '../services/profiles'
+import { cleanReasonCases } from '../services/reasonSlips'
 
 export type SessionDeps = { events: EventsDb; profiles: ProfileService; hints: HintService; now: () => number; onSave?: (status: 'saved' | 'error') => void }
 type Listener = (events: CaseEvent[]) => void
@@ -40,6 +41,8 @@ export class Session {
     this.progress.replayCaseStats ??= {}
     this.progress.caseHintHistory = cleanHintCases(this.progress.caseHintHistory)
     this.progress.replayHintHistory = cleanHintCases(this.progress.replayHintHistory)
+    this.progress.caseReasonSlips = cleanReasonCases(this.progress.caseReasonSlips, this.progress.cases)
+    this.progress.replayReasonSlips = cleanReasonCases(this.progress.replayReasonSlips, this.progress.replayCases)
     this.progress.activeRun = this.progress.activeRun === 'replay' && this.progress.replayCases[this.progress.caseId] ? 'replay' : 'main'
     if (this.progress.activeRun === 'replay' && !this.progress.mainRun) {
       this.progress.mainRun = {
@@ -72,6 +75,36 @@ export class Session {
   get caseId() { return this.progress.caseId }
   get caseFile() { return this.engine.file }
   get isReplay() { return this.progress.activeRun === 'replay' }
+
+  /** Every collected kind, including testimony; never reveal an uncollected case-file entry. */
+  reasonEvidence() {
+    return this.caseFile.evidence.filter(item => this.state.evidence.has(item.id))
+  }
+
+  reasonSlip(suspect: string) {
+    if (!this.caseFile.suspects.some(item => item.id === suspect)) return undefined
+    const cases = this.isReplay ? this.progress.replayReasonSlips : this.progress.caseReasonSlips
+    const id = cases?.[this.caseId]?.[suspect]
+    return this.reasonEvidence().find(item => item.id === id)
+  }
+
+  /** One replaceable note per suspect. No engine events, scoring, flags, or deductions. */
+  setReasonSlip(suspect: string, evidence?: string): boolean {
+    if (!this.caseFile.suspects.some(item => item.id === suspect)) return false
+    const chosen = evidence === undefined ? undefined : this.reasonEvidence().find(item => item.id === evidence)
+    if (evidence !== undefined && !chosen) return false
+    const cases = this.isReplay ? (this.progress.replayReasonSlips ??= {}) : (this.progress.caseReasonSlips ??= {})
+    const slips = cases[this.caseId] ??= Object.create(null)
+    if (chosen) {
+      if (slips[suspect] === chosen.id) return false
+      slips[suspect] = chosen.id
+    } else {
+      if (!Object.hasOwn(slips, suspect)) return false
+      delete slips[suspect]
+    }
+    this.save()
+    return true
+  }
 
   lastEvidence() {
     const id = Array.from(this.state.evidence.keys()).at(-1)
@@ -176,6 +209,7 @@ export class Session {
     this.progress.replayCases[this.caseId] = snapshot
     this.progress.replayCaseStats[this.caseId] = newProgressStats()
     delete this.progress.replayHintHistory?.[this.caseId]
+    delete this.progress.replayReasonSlips?.[this.caseId]
     this.progress.stats = this.progress.replayCaseStats[this.caseId]
     this.clock.restore(0)
     this.clock.restorePenalty(0)
@@ -338,7 +372,7 @@ export class Session {
     this.progress.storyMinutes = this.clock.elapsedStoryMinutes
     this.progress.penaltyMs = this.clock.penaltyMs
     try {
-      this.deps.profiles.save(this.progress)
+      this.deps.profiles.save(this.progress, this.profile.id)
       this.deps.onSave?.('saved')
     } catch {
       this.deps.onSave?.('error')

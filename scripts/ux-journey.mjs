@@ -43,9 +43,21 @@ async function run(name, viewport, touch) {
     // Fixture supplies two real case clues, not a fabricated timeline moment. Only one of them unlocks a moment.
     await pg.evaluate(()=>{window.__ltt.session.engine.apply(['e_microbus_ticket','e_thread_door'].map(id=>({type:'evidence',id})))})
     const notice=loc('.letter-notice:not([hidden]) .ln-later'); if(await notice.isVisible()) await go(notice)
-    await go(loc('[data-case-file]:visible').first()); const file=loc('.casefile:not([hidden])')
+    await go(loc('[data-case-file]:visible').first()); const file=loc('.casefile:not([hidden])'); await file.locator('.cf-folder').waitFor()
     const full=file.getByRole('button',{name:'الملف الكامل',exact:true}); if(await full.isVisible()) await go(full)
-    await go(file.locator('.cf-tab[data-tab="organizer"]')); await go(file.locator('.org-tab').filter({hasText:'الخط الزمني'}))
+    if (touch) {
+      assert.equal(await file.locator('.cf-mobile-nav button:visible').count(), 3)
+      await go(file.locator('[data-casefile-nav="index"]'))
+      assert.deepEqual(await file.locator('.cf-index-group h3').allTextContents(), ['أوراق التحقيق', 'مراجع الملف', 'حياتك وتاريخ المدينة'])
+      assert.equal(await file.locator('[data-casefile-destination]').count(), 15)
+      assert.deepEqual(await file.locator('.cf-index-group').evaluateAll(groups => groups.map(group => group.querySelectorAll('[data-casefile-destination]').length)), [8, 3, 4])
+      assert.equal(await file.locator('[data-casefile-destination="organizer"], [data-casefile-destination="life"]').count(), 0)
+      await shot('paper-index')
+      await go(file.locator('[data-casefile-destination="timeline"]'))
+      assert.equal(await file.locator('[data-casefile-index]:visible').count(), 0)
+    } else {
+      await go(file.locator('.cf-tab[data-tab="organizer"]')); await go(file.locator('.org-tab').filter({hasText:'الخط الزمني'}))
+    }
     assert.equal(await file.locator('.tl-item.known').count(),1); assert.equal(await file.locator('.tl-item.gap').count(),2)
     const origin=file.locator('[data-timeline-source]'); const id=await origin.getAttribute('data-timeline-source'); await go(origin)
     assert.equal(await file.locator('[data-timeline-review]').getAttribute('data-timeline-review'),id); assert.match(await file.innerText(),/تذكرة ميكروباص/)

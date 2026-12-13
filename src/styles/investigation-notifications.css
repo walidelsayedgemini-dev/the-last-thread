@@ -1,0 +1,64 @@
+/* Retained warnings are an explicit control, never a second transient or an auto-open queue. */
+.hud .notification-warnings {
+  position: absolute;
+  inset-inline-end: max(12px, var(--safe-r, 0px));
+  bottom: calc(80px + var(--safe-b, 0px));
+  z-index: 7;
+  pointer-events: auto;
+  min-height: 44px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px;
+  border: 1px solid var(--gold, #d2b37d);
+  border-radius: 6px;
+  background: #17120cf5;
+  color: #f3dfb7;
+  font: 700 .85rem var(--font, sans-serif);
+  line-height: 1.6;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.hud .notification-warnings[hidden] { display: none !important; }
+.hud .notification-warning-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  border-block-end: 1px solid #9c806466;
+  overflow-wrap: anywhere;
+}
+.hud .notification-warning-entry > span { flex: 1 1 100%; }
+.hud .notification-warning-entry button {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #795a3b;
+  border-radius: 4px;
+  background: #f4ead8;
+  color: #20160e;
+  font: 700 .85rem var(--font, sans-serif);
+  cursor: pointer;
+}
+.hud .notification-warnings:focus-visible,
+.hud .notification-warning-entry button:focus-visible {
+  outline: 3px solid var(--red-hot, #d64b40);
+  outline-offset: 3px;
+}
+.hud .narration:has(.notification-warning-entry) {
+  max-height: min(60dvh, 480px);
+  overflow-y: auto;
+  cursor: default;
+}
+body.high-contrast .hud .notification-warnings {
+  color: #fff;
+  background: #000;
+  border-color: #fff;
+}
+@media (max-width: 600px) {
+  .hud .notification-warnings { bottom: calc(118px + var(--safe-b, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud .toast, .hud .narration, .hud .hint-bubble { animation: none !important; transition: none !important; }
+}
+body.reduced-motion .hud .toast,
+body.reduced-motion .hud .narration,
+body.reduced-motion .hud .hint-bubble { animation: none !important; transition: none !important; }

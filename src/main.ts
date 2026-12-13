@@ -17,6 +17,7 @@ import './styles/memory.css'
 import './styles/ux-states.css'
 import './styles/finishing-pass.css'
 import './styles/arrival.css'
+import './styles/investigation-notifications.css'
 import { arabicDigits, cairoStamp, formatClock, nowFromQuery } from './core/clock'
 import type { CaseEvent } from './core/caseState'
 import { CHARACTER_LIST } from './data/characters'
@@ -39,7 +40,7 @@ import { LocalStorageAdapter, MemoryStorage } from './services/storage'
 import { achievementContext, evaluateAchievements } from './game/achievements'
 import { CrashReporter } from './services/crash'
 import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
-import { CaseFileView } from './ui/casefile'
+import { CaseFileLoader } from './ui/caseFileLoader'
 import { LockerView } from './ui/clueDetails'
 import type { MemoryView } from './ui/memoryView'
 import { DialogueView } from './ui/dialogueView'
@@ -48,12 +49,12 @@ import { Hud } from './ui/hud'
 import { LetterView } from './ui/letterView'
 import { ArrivalCard, consumeArrivalVisit, type ArrivalChapter } from './ui/worldFx'
 import { FlashFx, LensView, RecapView, SaveChip, TravelView, buzz, configureSpeech, speech } from './ui/extras'
-import { EVIDENCE_ART } from './ui/visualAssets'
 import { InvestigationView } from './ui/investigation'
 import { Shell } from './ui/shell'
 import { StoryDirector } from './ui/storyView'
 import { isSuccessfulHintResult, Tutorial } from './ui/tutorial'
 import { loadSeed, prepareRuntime, saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
+import { collectInvestigationUpdates, InvestigationNotifications } from './ui/investigationNotifications'
 
 function nearestPlace(zone: 'abis' | 'city', x: number, z: number): PlaceId {
   const candidates = PLACE_LIST.filter(place => place.district === zone)
@@ -149,7 +150,7 @@ async function boot(): Promise<void> {
   const lens = new LensView()
   const travel = new TravelView()
   const recap = new RecapView()
-  const saveChip = new SaveChip(() => {
+  const exportSave = () => {
     if (!session) return
     session.save()
     const json = profiles.exportProfile(session.profile.id)
@@ -159,12 +160,12 @@ async function boot(): Promise<void> {
     a.download = 'al-khayt-al-akheer-save.json'
     a.click()
     window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-  })
+  }
+  const saveChip = new SaveChip(exportSave)
   onStorageDegraded = () => {
     if (firstEvidenceQuiet) deferredSaveWarning = 'degraded'
-    else saveChip.flash('degraded')
+    rememberSaveWarning('degraded')
   }
-  if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
   const fx = new FlashFx()
   const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
   const hud = new Hud()
@@ -175,7 +176,7 @@ async function boot(): Promise<void> {
       session.save()
     },
   })
-  const caseFile = new CaseFileView({
+  const caseFile = new CaseFileLoader({
     audio,
     events,
     story,
@@ -210,7 +211,7 @@ async function boot(): Promise<void> {
     onCaseFile: () => openCaseFile(),
     onHint: () => void askHint(),
     onPause: () => pause(),
-    onMail: () => { if (session && active && !paused) caseFile.show(session, 'letters') },
+    onMail: () => { if (session && active && !paused) { skipArrival(); caseFile.show(session, 'letters') } },
     onHelp: () => showHelp(),
     onFarPlace: (id: PlaceId) => {
       const stop = PLACES[PLACES[currentPlace].district === 'city' ? 'raml_stop' : 'abis_stop']
@@ -240,7 +241,7 @@ async function boot(): Promise<void> {
       hud.show(active && !paused && !investigation.el.hidden)
       tutorial.resume()
       if (deferredSaveWarning) {
-        saveChip.flash(deferredSaveWarning)
+        rememberSaveWarning(deferredSaveWarning)
         deferredSaveWarning = undefined
       }
       window.setTimeout(storyCheck, 350)
@@ -352,6 +353,17 @@ async function boot(): Promise<void> {
   const locker = new LockerView()
   ui.append(shell.el, investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, tutorial.el, locker.el)
   letters.onChange = () => { investigation.refresh(); caseFile.refresh() }
+  const notifications = new InvestigationNotifications(() => !active || arrivalJourney || travel.open || arrivalBlocked() || investigation.el.dataset.tab === 'map')
+  notifications.register({ visible: () => hud.transientOpen, dismiss: () => hud.dismissTransient() })
+  notifications.register({ visible: () => letters.noticeOpen, dismiss: () => letters.hideNotice() })
+  notifications.register({ visible: () => !arrival.el.hidden, dismiss: () => arrival.hide() })
+  notifications.register({ visible: () => !story.el.hidden, dismiss: () => story.hide() })
+  hud.onPresent = requested => (!requested && hintRequestBusy) ? false : notifications.present(requested)
+  letters.onPresent = requested => {
+    if (requested) { notifications.dismiss(); return true }
+    return !hintRequestBusy && notifications.present()
+  }
+  if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
   // Capture runs before delegated map/buttons and keyboard handlers. Never swallow the action.
   const skipArrivalForInput = (event: Event) => {
     if (!active) return
@@ -363,6 +375,8 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', skipArrivalForInput, true)
   // Also covers programmatic map/open callbacks without changing InvestigationView's handlers.
   const arrivalObserver = new MutationObserver(() => {
+    notifications.synchronize()
+    if (active && arrivalBlocked()) collectUpdates()
     if (active && !arrivalJourney && !travel.open && (arrivalBlocked() || investigation.el.dataset.tab === 'map')) skipArrival()
   })
   arrivalObserver.observe(ui, { subtree: true, attributes: true, attributeFilter: ['data-tab', 'open', 'hidden'] })
@@ -392,14 +406,22 @@ async function boot(): Promise<void> {
   if (auto !== 'story' && auto !== 'realistic') shell.go('title')
 
   // ---- Flow ----------------------------------------------------------------------------------------------------
+  function rememberSaveWarning(status: 'degraded' | 'error'): void {
+    hud.rememberWarning('save', status === 'degraded'
+      ? 'الحفظ المحلي متعذّر. تقدمك مؤقت ومش هيفضل بعد قفل اللعبة؛ صدّر نسخة احتياطية.'
+      : 'تعذّر الحفظ. صدّر نسخة احتياطية لحماية تقدمك.', exportSave, 'صدّر نسخة احتياطية')
+    saveChip.el.hidden = true
+  }
   const deps = () => ({ events, profiles, hints, now, onSave: (status: 'saved' | 'error') => {
     if (firstEvidenceQuiet) {
       if (storage instanceof LocalStorageAdapter && storage.isDegraded) deferredSaveWarning = 'degraded'
       else if (status === 'error') deferredSaveWarning = 'error'
+      if (deferredSaveWarning) rememberSaveWarning(deferredSaveWarning)
       return
     }
-    if (storage instanceof LocalStorageAdapter && storage.isDegraded) saveChip.flash('degraded')
-    else saveChip.flash(status)
+    if (storage instanceof LocalStorageAdapter && storage.isDegraded) rememberSaveWarning('degraded')
+    else if (status === 'error') rememberSaveWarning('error')
+    // Routine autosaves are silent; they must not compete with investigation surfaces.
   } })
 
   function syncStoryTitleResume(force = false): void {
@@ -474,6 +496,7 @@ async function boot(): Promise<void> {
 
   function startWorld(): void {
     if (!session) return
+    notifications.dismiss()
     shell.go('none')
     arrivalJourney = false
     paused = false
@@ -531,6 +554,8 @@ async function boot(): Promise<void> {
   function skipArrival(): void {
     if (!arrival.el.hidden) arrival.hide()
     if (!story.el.hidden) story.hide()
+    // Capture also runs inside hint and warning controls. Never dismiss their target before click.
+    collectUpdates()
     // Journey effects belong to the destination; do not consume them at the departure stop.
     if (session && !arrivalJourney && !travel.open) story.checkChapter(session, false)
   }
@@ -542,8 +567,8 @@ async function boot(): Promise<void> {
 
   function announceArrival(id: PlaceId): void {
     if (!session) return
-    arrival.hide()
-    story.hide()
+    notifications.dismiss()
+    collectUpdates()
     const first = consumeArrivalVisit(session, id)
     const fresh = story.checkChapter(session, false)
     if (!active || arrivalBlocked()) return
@@ -553,9 +578,17 @@ async function boot(): Promise<void> {
     else arrival.show(PLACES[id], formatClock(session.clock.hour), false)
   }
 
-  /** One chapter surface; blocked notifications are consumed, not queued behind interaction. */
+  function collectUpdates() {
+    if (!session) return undefined
+    const updates = collectInvestigationUpdates(session, currentPlace, story, letters)
+    if (updates.changed) { investigation.refresh(); caseFile.refresh() }
+    return updates
+  }
+
+  /** Persist first, then offer at most one contextual cue. There is no delayed notification queue. */
   function storyCheck(): void {
     if (!session || !active) return
+    const updates = collectUpdates()!
     if (arrivalJourney || travel.open) return
     if (arrivalBlocked() || investigation.el.dataset.tab === 'map') {
       skipArrival()
@@ -563,32 +596,17 @@ async function boot(): Promise<void> {
     }
     if (story.checkChapter(session, false)) {
       const chapter = arrivalChapter()
-      if (chapter) arrival.showChapter(chapter)
-      window.setTimeout(storyCheck, 6800)
+      if (chapter && !hintRequestBusy && notifications.present()) arrival.showChapter(chapter)
       return
     }
-    const choices = story.collectChoices(session)
-    if (choices.length) {
+    const { choices, quests, mail, pages } = updates
+    if (mail.length) letters.announce(session, mail[mail.length - 1], mail.length - 1)
+    else if (quests.length) hud.toast(`اكتملت حكاية جانبية: ${quests[quests.length - 1].title}`, 'deduction')
+    else if (pages.length) hud.toast(`صفحة جديدة في يومياتك: ${pages[pages.length - 1].title}`, 'info')
+    else if (choices.length) {
       const choice = choices[choices.length - 1]
-      audio.play('ui')
       hud.toast(`اخترت: ${choice.title} · ${PATHS[choice.path].short} ‎+${choice.points}`, 'info')
     }
-    const done = story.collectQuests(session)
-    if (done.length) {
-      audio.play('solved')
-      hud.toast(`اكتملت حكاية جانبية: ${done[done.length - 1].title}`, 'deduction')
-    }
-    const mail = letters.collect(session, currentPlace)
-    if (mail.length) {
-      letters.announce(session, mail[mail.length - 1], mail.length - 1)
-      investigation.refresh()
-    }
-    const pages = story.collectJournal(session)
-    if (pages.length) {
-      audio.play('paper')
-      hud.toast(`صفحة جديدة في يومياتك: ${pages[pages.length - 1].title}`, 'info')
-    }
-    if (done.length || pages.length || choices.length) investigation.refresh()
   }
 
   /** "Last time" card when the player comes back to a save that already has progress. */
@@ -756,7 +774,6 @@ async function boot(): Promise<void> {
         buzz(30)
         if (!firstThread || change.evidence.id !== 'e_thread_door') {
           hud.toast(`دليل جديد: ${change.evidence.title}`, 'evidence')
-          fx.evidence(change.evidence.title, EVIDENCE_ART[change.evidence.id])
         }
       } else if (change.type === 'evidence-gated') {
         hud.toast(change.reason ?? 'الدليل ده لسه ماظهرش… ارجع في وقت تاني.', 'warn')
@@ -765,10 +782,10 @@ async function boot(): Promise<void> {
         audio.play('deduction')
         haptic('success')
         hud.toast('ربطت خيطاً جديداً!', 'deduction')
-        fx.thread()
         tutorial.action('thread')
       }
     }
+    collectUpdates()
     caseFile.refresh()
     investigation.refresh()
     checkAchievements()
@@ -877,22 +894,24 @@ async function boot(): Promise<void> {
         return
       }
       if (engine.currentObjective()?.id !== objectiveId || current.nextHintCost() !== cost) {
-        hud.toast('الخطوة اتغيرت. افتح التلميحات تاني عشان تتأكد من التكلفة.', 'info')
+        hud.toast('الخطوة اتغيرت. افتح التلميحات تاني عشان تتأكد من التكلفة.', 'info', true)
         return
       }
       const result = await current.hint(cost)
       if (session !== current || current.engine !== engine || !active || paused) return
+      collectUpdates()
+      if (arrivalBlocked() || travel.open || investigation.el.dataset.tab === 'map') return
       const newlyReceived = result && 'text' in result && !result.reused && isSuccessfulHintResult(result)
       if (newlyReceived) tutorial.action('hint')
-      if (!result) hud.toast('مفيش تلميح جديد دلوقتي. افتح التلميحات تاني.', 'info')
-      else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
+      if (!result) hud.toast('مفيش تلميح جديد دلوقتي. افتح التلميحات تاني.', 'info', true)
+      else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info', true)
       else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, result.reused ? 0 : cost, Boolean(result.reused)) }
       if (newlyReceived) {
         syncStoryTitleResume()
         checkAchievements()
       }
     } catch {
-      hud.toast('التلميح مش متاح دلوقتي. جرّب تاني؛ مفيش خصم اتحسب.', 'warn')
+      hud.toast('التلميح مش متاح دلوقتي. جرّب تاني؛ مفيش خصم اتحسب.', 'warn', true)
     } finally {
       hintRequestBusy = false
     }
@@ -958,7 +977,7 @@ async function boot(): Promise<void> {
     else if (event.code === 'KeyF') { event.preventDefault(); openCaseFile() }
     else if (event.code === 'KeyH') { event.preventDefault(); void askHint() }
     else if (event.code === 'KeyM') { event.preventDefault(); investigation.setTab('map') }
-    else if (event.code === 'KeyJ') { event.preventDefault(); caseFile.show(session!, 'objectives') }
+    else if (event.code === 'KeyJ') { event.preventDefault(); skipArrival(); caseFile.show(session!, 'objectives') }
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (active && !paused) pause() }
@@ -973,7 +992,8 @@ async function boot(): Promise<void> {
     if (lens.open) { lens.hide(); return true }
     if (recap.open) return recap.key(new KeyboardEvent('keydown', { code: 'Escape' }))
     if (dialogue.open) { dialogue.close(); return true }
-    if (!caseFile.el.hidden) { caseFile.close(); return true }
+    if (letters.open) return letters.key(new KeyboardEvent('keydown', { code: 'Escape' }))
+    if (caseFile.open) return caseFile.key(new KeyboardEvent('keydown', { code: 'Escape' }))
     if (investigation.back()) return true
     if (active && !paused) { pause(); return true }
     if (paused) { resume(); return true }
@@ -1008,7 +1028,7 @@ async function boot(): Promise<void> {
   })
   loopRef = loop
   loop.start()
-  window.setInterval(() => { if (active && !paused) investigation.updateWorldTime() }, 8000)
+  window.setInterval(() => { if (active && !paused) { investigation.updateWorldTime(); storyCheck() } }, 8000)
 
   // Debug/test hook: omit it from ordinary production sessions.
   if (import.meta.env.DEV || auto === 'story' || auto === 'realistic') {

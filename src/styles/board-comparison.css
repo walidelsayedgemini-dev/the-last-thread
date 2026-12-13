@@ -1,0 +1,45 @@
+/* Desktop keeps the physical pinboard. Compact comparison is a parallel input surface. */
+#ui > .casefile .board-compact, #ui > .casefile .compact-origin-only { display: none; }
+#ui > .casefile .board-result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+#ui > .casefile .board-result-actions button { min-height: 44px; }
+#ui > .casefile .board-result-details { min-width: 0; }
+#ui > .casefile .board-result-details[hidden] { display: none; }
+#ui > .casefile .board-result-details > * + * { margin-top: 12px; }
+#ui > .casefile :is(.board-candidate, .board-first-row button, .board-result-actions button):focus-visible { outline: 3px solid #f4d28e; outline-offset: 3px; }
+#ui > .casefile :is(.board-first-row, .board-link-result):focus { outline: 2px solid #f4d28e; outline-offset: 2px; }
+@media (max-width: 720px), (pointer: coarse) {
+  /* Specificity intentionally beats the older context and cork-wall grid areas. */
+  #ui > .casefile .board-page:is([data-board-state], .has-link-context, .has-comparison) {
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'result' 'choices' 'wall' 'side' 'return'; gap: 14px;
+  }
+  #ui > .casefile .compact-origin-only { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; }
+  #ui > .casefile .board-compact { display: block; grid-area: choices; min-width: 0; }
+  #ui > .casefile .board-choice-heading { margin: 0 0 10px; color: #f5dfbb; font-size: 1rem; }
+  #ui > .casefile .board-first-row {
+    position: sticky; top: 0; z-index: 8; display: flex; align-items: center; justify-content: space-between;
+    gap: 9px; min-height: 56px; margin-bottom: 7px; padding: 4px 8px; border: 1px solid #9e6169;
+    border-radius: 6px; background: #361e25; color: #ffe8c0; box-shadow: 0 3px 9px #0006;
+  }
+  #ui > .casefile .board-first-row b { min-width: 0; font-size: .91rem; overflow-wrap: anywhere; }
+  #ui > .casefile .board-first-row button {
+    flex: 0 0 auto; min-height: 44px; padding: 7px 12px; border: 1px solid #9d8861; border-radius: 4px;
+    background: #332b21; color: #f5dfb7; font: inherit;
+  }
+  #ui > .casefile .board-candidates { display: grid; gap: 7px; }
+  #ui > .casefile .board-candidate {
+    display: grid; gap: 4px; touch-action: pan-y; min-width: 0; min-height: 64px; padding: 11px 13px; text-align: start;
+    border: 1px solid #786346; border-radius: 5px; background: #241e17; color: #f5e3ba; font: inherit; overflow-wrap: anywhere;
+  }
+  #ui > .casefile .board-candidate span { color: #cfc3ad; font-size: .82rem; line-height: 1.65; }
+  #ui > .casefile .board-candidate:hover { background: #362b20; border-color: #c7a26a; }
+  #ui > .casefile .board-collect-next { padding: 10px; color: #e4d6be; }
+  #ui > .casefile .board-page > :is(.board-help, .board-progress, .board-note, .board-tray, .board-link-context, .sel-detail) { display: none; }
+  #ui > .casefile .board-page > .board-wrap:not(.board-wrap-empty) { display: none; }
+  #ui > .casefile .board-page:is([data-board-state="second"], [data-board-state="result"]) > .board-side { display: none; }
+  #ui > .casefile .board-page[data-board-state="result"] > .board-compact { display: none; }
+  #ui > .casefile .board-link-result { min-width: 0; padding: 14px; gap: 8px; }
+  #ui > .casefile .board-result-label { font-size: 1.1rem; line-height: 1.7; }
+  #ui > .casefile .board-result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #ui > .casefile .board-result-actions button { padding: 9px 6px; white-space: normal; }
+}

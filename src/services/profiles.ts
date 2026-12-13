@@ -12,9 +12,10 @@ import type { GameMode } from '../data/types'
 import type { DeductionId, EvidenceId, PlaceId } from '../data/types'
 import type { CaseLogEntry, CaseSnapshot } from '../core/caseState'
 import type { StorageAdapter } from './storage'
+import { cleanReasonCases, type ReasonSlipProgress } from './reasonSlips'
 
 export const MAX_PROFILES = 3
-export const PROGRESS_VERSION = 10
+export const PROGRESS_VERSION = 11
 const INDEX_KEY = 'ltt.profiles.index'
 const profileKey = (id: string) => `ltt.profile.${id}`
 
@@ -49,7 +50,7 @@ export function newProgressStats(): ProgressStats {
   return { photos: 0, hints: 0, wrongAccusations: 0, hintTiers: {} }
 }
 
-export type Progress = {
+export type Progress = ReasonSlipProgress & {
   v: number
   caseId: string
   mode: GameMode
@@ -106,6 +107,7 @@ export function newProgress(mode: GameMode, caseId = 'case01'): Progress {
     v: PROGRESS_VERSION, caseId, mode,
     case: initial, cases: { [caseId]: initial }, activeRun: 'main', replayCases: {}, replayCaseStats: {},
     caseStats: { [caseId]: stats },
+    caseReasonSlips: {}, replayReasonSlips: {},
     position: { zone: 'abis', x: 30, z: 232, yaw: 0 },
     storyMinutes: 0, penaltyMs: 0, playMs: 0, stats,
     achievements: [], tutorial: { completed: false },
@@ -183,6 +185,8 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
     penaltyMs: Number.isFinite(penalty) ? Math.min(7 * 86_400_000, Math.max(0, penalty)) : 0,
     activeRun, replayCases, replayCaseStats, mainRun,
     case: migratedCase, cases,
+    caseReasonSlips: cleanReasonCases(out.caseReasonSlips, cases),
+    replayReasonSlips: cleanReasonCases(out.replayReasonSlips, replayCases),
     position: { ...base.position, ...((out.position as object) ?? {}) },
     stats: caseStats[caseId], caseStats,
     achievements: strings(out.achievements), mailbox,
@@ -317,11 +321,16 @@ export class ProfileService {
     return [...new Set(this.readIndex().flatMap(id => this.get(id)?.progress.achievements ?? []))]
   }
 
-  /** Persist progress for the active profile. */
-  save(progress: Progress): void {
-    const p = this.active
+  /** An owning session supplies its profile ID, so switching slots cannot redirect its save. */
+  save(progress: Progress, profileId?: string): void {
+    const p = profileId ? this.get(profileId) : this.active
     if (!p) return
-    this.storage.set(profileKey(p.id), JSON.stringify({ ...p, updatedAt: this.now(), progress: { ...progress, v: PROGRESS_VERSION } }))
+    const validated = {
+      ...progress, v: PROGRESS_VERSION,
+      caseReasonSlips: cleanReasonCases(progress.caseReasonSlips, { ...progress.cases, [progress.caseId]: progress.case }),
+      replayReasonSlips: cleanReasonCases(progress.replayReasonSlips, progress.replayCases),
+    }
+    this.storage.set(profileKey(p.id), JSON.stringify({ ...p, updatedAt: this.now(), progress: validated }))
   }
 
   delete(id: string): void {

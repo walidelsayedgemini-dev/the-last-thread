@@ -12,24 +12,24 @@ import type { EventsDb } from '../services/eventsDb'
 import { evidenceUrl, portraitUrl } from './art'
 import { clueDetail } from './clueDetails'
 import { h, setChildren, svg } from './dom'
+import { boardChoices, COMPACT_BOARD, restoreBoardViewport } from './boardComparison'
 import { storyForCase } from '../data/caseStories'
 import { LIFE_CHOICES, MAHMOUD_LIFE, PATHS, REAL_ALEX, YASSIN_LIFE, dominantPath, pathScores, type PathId } from '../data/life'
 import type { LetterView } from './letterView'
-import { onSwipe, type LensView } from './extras'
+import type { LensView } from './extras'
 import type { StoryDirector } from './storyView'
 import { CHARACTER_ART } from './visualAssets'
 import '../styles/thread-map-refine.css'
 import '../styles/casefile-focus.css'
+import { suspectReasonSlip } from './suspectReasonSlip'
 import { buildTimelineRows, resolveTimelineSource, type DiscoveredTimelineSource } from './timeline'
 import type { TimelineEntry } from '../data/timeline'
 import '../styles/timeline-sources.css'
+import { CasefileIndex, FILE_TABS, narrowCasefile, type CasefileTab, type FileDestination, type LifeView, type OrganizerView } from './casefileIndex'
 
-type Tab = 'letters' | 'evidence' | 'people' | 'objectives' | 'board' | 'journal' | 'organizer' | 'life' | 'map' | 'calendar'
-type LifeView = 'paths' | 'yassin' | 'mahmoud' | 'alex'
-type OrgView = 'suspects' | 'timeline' | 'badges'
-const TABS: [Tab, string][] = [
-  ['board', 'اللوحة'], ['evidence', 'الأدلة'], ['letters', 'الجوابات'], ['journal', 'اليوميات'], ['organizer', 'المنظّم'], ['life', 'حياتك'], ['people', 'الأشخاص'], ['objectives', 'المهام'], ['map', 'الخريطة'], ['calendar', 'التقويم'],
-]
+type Tab = CasefileTab
+type OrgView = OrganizerView
+const TABS = FILE_TABS
 const SIMPLE_HIDDEN: Tab[] = ['organizer', 'map', 'calendar']
 type EvidenceFilter = 'all' | 'new' | Evidence['kind']
 type CaseLogFilter = 'all' | CaseLogKind
@@ -41,7 +41,7 @@ const ART_NOTE = 'رسوم توضيحية أصلية مكمّلة لسجلّ ا�
 const CARD_W = 150
 const CARD_H = 164
 type EvidencePair = { a: EvidenceId; b: EvidenceId; deduction?: Deduction; outcome: 'new' | 'additional' | 'known' | 'no-link' | 'unavailable' }
-const TAP_BOARD = '(max-width: 720px), (pointer: coarse)'
+const TAP_BOARD = COMPACT_BOARD
 
 const evidenceVisual = (id: EvidenceId, title: string): { src: string; alt: string } | undefined => {
   const src = evidenceUrl(id)
@@ -69,6 +69,7 @@ export class CaseFileView {
   private readonly tabsWrap: HTMLElement
   private readonly tabsHint: HTMLElement
   private readonly stageControls: HTMLElement
+  private readonly navigation: CasefileIndex
   private fullFileExpanded = false
   private linkingOrigin?: EvidenceId
   private session?: Session
@@ -84,6 +85,7 @@ export class CaseFileView {
   private fresh?: { a: EvidenceId; b: EvidenceId; id?: DeductionId }
   private lastPair?: EvidencePair
   private comparisonOpen = false
+  private boardBrowseScroll = 0
   private freshTimer = 0
   private focusDeduction?: DeductionId
   private readonly tried = new Set<string>()
@@ -103,18 +105,34 @@ export class CaseFileView {
     this.stageControls = h('div', { class: 'cf-stage-controls' })
     this.tabsWrap = h('div', { class: 'cf-tabs-wrap' }, this.stageControls, this.tabsEl, this.tabsHint)
     this.pageEl = h('div', { class: 'cf-page', id: 'cf-panel', role: 'tabpanel', tabindex: 0 })
+    this.navigation = new CasefileIndex(this.pageEl, {
+      select: destination => this.openDestination(destination),
+      unread: () => {
+        const s = this.session
+        return s ? {
+          evidence: [...s.state.evidence.keys()].filter(id => !s.state.reviewedEvidence.has(id)).length,
+          letters: this.d.letters.unreadCount(s), journal: this.d.story.unreadCount(s),
+        } : { evidence: 0, letters: 0, journal: 0 }
+      },
+      returnFocus: () => (narrowCasefile() ? this.navigation.controls.querySelector<HTMLElement>('[data-casefile-nav="index"]') : this.tabsEl.querySelector<HTMLElement>('.cf-tab.on'))?.focus({ preventScroll: true }),
+      sound: () => this.d.audio.play('paper'),
+    })
+    this.tabsWrap.append(this.navigation.controls)
     this.el = h('section', { class: 'casefile', hidden: true, role: 'dialog', 'aria-label': 'ملف القضية' },
       h('div', { class: 'cf-folder' },
         h('header', { class: 'cf-head' },
           h('div', { class: 'cf-stamp' }, 'سرّي'),
           h('div', { class: 'cf-title' }, h('small', { id: 'cf-chapter' }, 'ملف القضية'), h('b', { id: 'cf-case-title' }, '')),
           h('button', { class: 'cf-close', 'aria-label': 'إغلاق', onclick: () => this.close() }, '✕')),
-        this.tabsWrap, this.pageEl),
+        this.tabsWrap, this.pageEl, this.navigation.el),
     )
-    window.addEventListener('resize', () => this.updateTabsOverflow(), { passive: true })
+    window.addEventListener('resize', () => {
+      this.updateTabsOverflow()
+      this.updatePageLabel()
+      this.navigation.viewportChanged()
+    }, { passive: true })
     this.tabsEl.addEventListener('scroll', () => this.updateTabsOverflow(), { passive: true })
     this.tabsEl.addEventListener('keydown', e => this.onTabsKeydown(e as KeyboardEvent))
-    onSwipe(this.pageEl, { left: () => this.swipeTab(1), right: () => this.swipeTab(-1), ignore: t => t instanceof Element && !!t.closest('.board, .board-wall, input, textarea, select') })
   }
 
   get open(): boolean {
@@ -122,7 +140,7 @@ export class CaseFileView {
   }
 
   private updateTabsOverflow(): void {
-    const overflow = this.tabsEl.scrollWidth > this.tabsEl.clientWidth + 2
+    const overflow = !narrowCasefile() && this.tabsEl.scrollWidth > this.tabsEl.clientWidth + 2
     this.tabsWrap.classList.toggle('has-overflow', overflow)
     if (!overflow) { this.tabsHint.textContent = ''; return }
     const rect = this.tabsEl.getBoundingClientRect()
@@ -145,6 +163,7 @@ export class CaseFileView {
   }
 
   show(session: Session, tab: Tab = this.tab): void {
+    this.navigation?.close(false)
     if (this.session !== session || this.shownCase !== session.caseId) {
       this.evidenceFilter = 'all'
       this.journalFilter = 'all'
@@ -177,6 +196,7 @@ export class CaseFileView {
   close(): void {
     if (this.el.hidden) return
     this.el.hidden = true
+    this.navigation?.close(false)
     this.d.audio.play('back')
     this.d.onClose()
   }
@@ -187,6 +207,10 @@ export class CaseFileView {
 
   key(e: KeyboardEvent): boolean {
     if (!this.open) return false
+    if (e.code === 'Escape' && this.navigation?.open) {
+      this.navigation.close()
+      return true
+    }
     if (e.code === 'Escape' && this.timelineOrigin) {
       this.returnToTimeline()
       return true
@@ -206,14 +230,16 @@ export class CaseFileView {
     return false
   }
 
-  /** Swipe left/right on touch screens to move between tabs (the board keeps its own drag). */
-  private swipeTab(dir: 1 | -1): void {
-    const s = this.session
-    if (!s || this.tab === 'board' || this.isFocused(s)) return
-    const tabs = this.availableTabs(s).map(([id]) => id)
-    const next = tabs[tabs.indexOf(this.tab) + dir]
-    if (next) { this.d.audio.play('paper'); this.setTab(next) }
+  private openDestination(destination: FileDestination): void {
+    if (destination.organizer) this.orgView = destination.organizer
+    if (destination.life) this.lifeView = destination.life
+    this.timelineOrigin = undefined
+    this.d.audio.play('ui')
+    this.setTab(destination.tab)
+    this.pageEl.scrollTop = 0
+    this.pageEl.focus({ preventScroll: true })
   }
+
   private onTabsKeydown(e: KeyboardEvent): void {
     if (e.key === 'Tab') return
     const target = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.cf-tab') : null
@@ -238,10 +264,11 @@ export class CaseFileView {
     else { this.d.audio.play('paper'); this.setTab(tab, true) }
   }
   private setTab(tab: Tab, restoreTabFocus = false): void {
+    this.navigation?.close(false)
     if (this.session && this.isFocused(this.session) && tab !== 'board' && tab !== 'evidence') this.fullFileExpanded = true
     if (tab !== 'organizer') this.timelineOrigin = undefined
     this.tab = tab
-    this.render()
+    this.render(true)
     if (restoreTabFocus) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.focus({ preventScroll: true })
   }
 
@@ -256,8 +283,8 @@ export class CaseFileView {
 
   private availableTabs(s: Session): [Tab, string][] {
     // The explicit full-file route really includes every section, even in simple mode.
-    return this.isEarly(s) && this.fullFileExpanded ? TABS : this.d.simple()
-      ? TABS.filter(([id]) => !SIMPLE_HIDDEN.includes(id) || (id === 'calendar' && s.mode === 'realistic'))
+    return (this.isEarly(s) && this.fullFileExpanded) || narrowCasefile() ? TABS : this.d.simple()
+      ? TABS.filter(([id]) => id === this.tab || !SIMPLE_HIDDEN.includes(id) || (id === 'calendar' && s.mode === 'realistic'))
       : TABS
   }
 
@@ -278,6 +305,7 @@ export class CaseFileView {
     if (!s || !s.engine.has(id)) return
     this.selected = id
     this.linkingOrigin = id
+    this.boardBrowseScroll = 0
     this.lastPair = undefined
     this.comparisonOpen = false
     this.flash = undefined
@@ -289,7 +317,7 @@ export class CaseFileView {
     this.d.audio.play('pin')
     this.setTab('board')
     this.pageEl.scrollTop = 0
-    this.pageEl.querySelector<HTMLElement>('.board-link-context')?.focus({ preventScroll: true })
+    this.pageEl.querySelector<HTMLElement>(window.matchMedia(TAP_BOARD).matches ? '.board-first-row' : '.board-link-context')?.focus({ preventScroll: true })
   }
 
   private returnToEvidence(id: EvidenceId): void {
@@ -305,16 +333,17 @@ export class CaseFileView {
     this.pageEl.querySelector<HTMLElement>(this.isFocused(s) ? '.cf-focus-title' : `[aria-controls="ev-record-${id}"]`)?.focus({ preventScroll: true })
   }
 
-  private render(): void {
+  private render(explicitDestination = false): void {
     const s = this.session
     if (!s) return
     const focused = this.isFocused(s)
     const leavingFocus = this.el.dataset.casefileStage === 'focus' && !this.isEarly(s)
     this.el.dataset.casefileStage = focused ? 'focus' : 'full'
     this.el.classList.toggle('cf-focused', focused)
-    if (leavingFocus) this.tab = 'board'
+    if (leavingFocus && !explicitDestination) this.tab = 'board'
     this.tabsEl.hidden = focused
     this.tabsHint.hidden = focused
+    this.navigation?.update(this.tab, focused, this.tab === 'organizer' ? this.orgView : this.lifeView)
     this.stageControls.hidden = !this.isEarly(s)
     setChildren(this.stageControls, this.isEarly(s) && h('button', {
       type: 'button', class: 'cf-full-toggle', 'data-casefile-action': 'toggle-full',
@@ -339,7 +368,7 @@ export class CaseFileView {
     }
     this.pageEl.setAttribute('role', 'tabpanel')
     this.pageEl.removeAttribute('aria-label')
-    const unread = this.tab === 'journal' ? 0 : this.d.story.unreadCount(s)
+    const unread = this.tab === 'journal' && explicitDestination ? 0 : this.d.story.unreadCount(s)
     const mail = this.d.letters.unreadCount(s)
     const tabs = this.availableTabs(s)
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'board'
@@ -348,14 +377,28 @@ export class CaseFileView {
         label, id === 'journal' && unread > 0 && h('span', { class: 'cf-tab-badge', 'aria-label': `${arabicDigits(unread)} صفحة جديدة` }, arabicDigits(unread)),
         id === 'letters' && mail > 0 && h('span', { class: 'cf-tab-badge mail', 'aria-label': `${arabicDigits(mail)} جواب جديد` }, arabicDigits(mail)),
         id === 'objectives' && h('kbd', null, 'J'))))
-    this.pageEl.setAttribute('aria-labelledby', `cf-tab-${this.tab}`)
-    this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+    this.updatePageLabel()
+    if (!narrowCasefile()) this.tabsEl.querySelector<HTMLElement>('.cf-tab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
     this.updateTabsOverflow()
-    const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
+    const page = { letters: () => this.d.letters.list(s), evidence: () => this.evidence(s), people: () => this.people(s), objectives: () => this.objectives(s), board: () => this.board(s), journal: () => this.journal(s, explicitDestination), organizer: () => this.organizer(s), life: () => this.life(s), map: () => this.map(s), calendar: () => this.calendar(s) }[this.tab]()
     this.pageEl.classList.remove('entering')
     void this.pageEl.offsetWidth
     setChildren(this.pageEl, page)
     this.pageEl.classList.add('entering')
+    this.navigation?.update(this.tab, false, this.tab === 'organizer' ? this.orgView : this.lifeView)
+  }
+
+  private updatePageLabel(): void {
+    if (!this.session || this.isFocused(this.session)) return
+    if (narrowCasefile()) {
+      this.pageEl.setAttribute('role', 'region')
+      this.pageEl.removeAttribute('aria-labelledby')
+      this.pageEl.setAttribute('aria-label', TABS.find(([id]) => id === this.tab)?.[1] ?? 'ملف القضية')
+    } else {
+      this.pageEl.setAttribute('role', 'tabpanel')
+      this.pageEl.removeAttribute('aria-label')
+      this.pageEl.setAttribute('aria-labelledby', `cf-tab-${this.tab}`)
+    }
   }
 
   // ---- Evidence -----------------------------------------------------------------------------------------------------
@@ -666,7 +709,10 @@ export class CaseFileView {
         h('button', { class: 'tray-btn', disabled: !selectedEvidence, onclick: () => { if (selId) this.pick(selId) } }, 'إلغاء التحديد'),
         h('button', { class: 'tray-btn board-reorder', onclick: () => { this.pos.clear(); this.d.audio.play('paper'); this.render() } }, 'ترتيب الكروت'))) : undefined
 
-    return h('div', { class: `board-page${sel || this.linkingOrigin ? ' has-link-context' : ''}` },
+    return h('div', { class: `board-page${sel || this.linkingOrigin ? ' has-link-context' : ''}${pair ? ' has-comparison' : ''}`, 'data-board-state': pair ? 'result' : sel ? 'second' : 'first' },
+      found.length > 0 && boardChoices(found, sel, {
+        pick: id => this.pick(id), change: () => { if (selId) this.pick(selId) }, investigate: () => this.close(),
+      }),
       h('div', { class: 'board-help' },
         h('p', { 'aria-live': 'polite' }, found.length === 0 ? 'سجل الخيوط هيتكوّن مع كل دليل جديد.'
           : found.length < 2 ? 'اتسجل أول دليل. اجمع دليلًا تانيًا عشان تبدأ الربط.'
@@ -690,9 +736,9 @@ export class CaseFileView {
             h('img', { src: selectedArt.src, alt: selectedArt.alt, loading: 'lazy', decoding: 'async' }),
             h('figcaption', null, ART_NOTE)),
           h('p', null, sel.detail)),
-      wrap,
       pair && this.comparePair(s, pair),
-      !sel && this.linkingOrigin && h('button', { type: 'button', class: 'tray-btn board-evidence-return', 'data-casefile-action': 'return-evidence', onclick: () => this.returnToEvidence(this.linkingOrigin!) }, 'ارجع للدليل'),
+      wrap,
+      this.linkingOrigin && h('button', { type: 'button', class: `tray-btn board-evidence-return${sel ? ' compact-origin-only' : ''}`, 'data-casefile-action': 'return-evidence', onclick: () => this.returnToEvidence(this.linkingOrigin!) }, 'ارجع للدليل'),
       h('div', { class: 'board-side' },
         h('h4', null, 'الاستنتاجات'),
         this.deductionList(s, tied),
@@ -704,20 +750,45 @@ export class CaseFileView {
     const matchIndex = deduction?.pairs.findIndex(([x, y]) => this.pairKey(x, y) === this.pairKey(a, b)) ?? -1
     const reason = deduction?.pairReasons?.[matchIndex]
     const label = { new: 'اتربط خيط جديد', additional: 'اتسجل ربط إضافي', known: 'الخيط ده مربوط قبل كده', 'no-link': 'مفيش رابط واضح بين الدليلين', unavailable: 'الربط مش متاح دلوقتي' }[outcome]
-    const details = h('details', { class: 'board-compare', open: this.comparisonOpen },
-      h('summary', null, 'راجع التفاصيل المكتوبة للدليلين'),
-      this.clueDetails(s, clues))
-    details.addEventListener('toggle', () => { if (details.isConnected) this.comparisonOpen = details.open })
-    return h('section', { class: `board-link-result ${deduction ? 'success' : 'fail'}`, tabindex: -1, 'data-outcome': outcome, 'aria-label': 'نتيجة ربط الدليلين' },
+    return h('section', { class: `board-link-result ${deduction ? 'success' : 'fail'}`, tabindex: -1, 'data-board-result': '', 'data-outcome': outcome, 'aria-label': 'نتيجة ربط الدليلين' },
       h('b', { class: 'board-result-label', role: 'status' }, label),
       h('small', null, clues.map(clue => clue.title).join(' + ')),
-      this.clueComparison(s, clues),
-      !deduction && h('p', null, 'المحاولة مش دليل جديد. راجع التفاصيل أو اختار دليل تاني؛ الحل مش هيتكشف تلقائيًا.'),
-      deduction && h('div', { class: 'board-link-explanation' },
-        h('b', null, deduction.title),
-        reason && h('div', { class: 'board-link-face' }, h('strong', null, 'وجه الربط'), h('span', null, reason)),
-        h('span', null, deduction.conclusion)),
-      details)
+      h('div', { class: 'board-result-actions' },
+        h('button', { type: 'button', class: 'tray-btn', 'data-board-action': 'retry', onclick: () => this.retryPair(a) }, 'جرّب دليل تاني'),
+        h('button', { type: 'button', class: 'tray-btn', 'data-board-action': 'details', 'aria-expanded': String(this.comparisonOpen), 'aria-controls': 'board-result-details', onclick: () => this.togglePairDetails() }, 'افحص التفاصيل')),
+      h('div', { id: 'board-result-details', class: 'board-result-details', hidden: !this.comparisonOpen },
+        this.comparisonOpen && this.clueComparison(s, clues),
+        this.comparisonOpen && deduction && h('div', { class: 'board-link-explanation' },
+          h('b', null, deduction.title),
+          reason && h('div', { class: 'board-link-face' }, h('strong', null, 'وجه الربط'), h('span', null, reason)),
+          h('span', null, deduction.conclusion)),
+        this.comparisonOpen && this.clueDetails(s, clues)))
+  }
+
+  /** Retry is presentation-only: keep the first clue and never undo an engine grade. */
+  private retryPair(first: EvidenceId): void {
+    const s = this.session
+    if (!s || !s.engine.has(first)) return
+    this.selected = first
+    this.lastPair = undefined
+    this.comparisonOpen = false
+    this.flash = undefined
+    this.setNote('')
+    this.d.audio.play('pin')
+    const top = this.pageEl.scrollTop
+    const left = this.pageEl.scrollLeft
+    this.render()
+    const compact = window.matchMedia(TAP_BOARD).matches
+    const target = this.pageEl.querySelector<HTMLElement>(compact ? '[data-board-candidate-id]' : `[data-evidence-id="${first}"].pin-card`)
+    restoreBoardViewport(this.pageEl, target, compact ? 0 : top, left)
+  }
+
+  private togglePairDetails(): void {
+    const top = this.pageEl.scrollTop
+    const left = this.pageEl.scrollLeft
+    this.comparisonOpen = !this.comparisonOpen
+    this.render()
+    restoreBoardViewport(this.pageEl, this.pageEl.querySelector<HTMLElement>('[data-board-action="details"]'), top, left)
   }
 
   private clueComparison(s: Session, clues: Evidence[]): HTMLElement {
@@ -848,13 +919,15 @@ export class CaseFileView {
     if (!s || !s.engine.has(id)) return
     const scrollTop = this.pageEl.scrollTop
     const scrollLeft = this.pageEl.scrollLeft
+    const wasSelected = this.selected
+    const compact = window.matchMedia(TAP_BOARD).matches
     const update = (result = false) => {
       this.render()
-      this.pageEl.scrollTop = scrollTop
-      this.pageEl.scrollLeft = scrollLeft
-      const focus = result ? this.pageEl.querySelector<HTMLElement>('.board-link-result') : this.pageEl.querySelector<HTMLElement>(`[data-evidence-id="${id}"].pin-card`)
-      focus?.focus({ preventScroll: true })
-      if (result && window.matchMedia(TAP_BOARD).matches) focus?.scrollIntoView({ block: 'nearest' })
+      const selector = result ? '.board-link-result' : compact
+        ? this.selected ? '[data-board-action="change-first"]' : `[data-board-candidate-id="${id}"]`
+        : `[data-evidence-id="${id}"].pin-card`
+      const top = compact ? result || this.selected ? 0 : this.boardBrowseScroll : scrollTop
+      restoreBoardViewport(this.pageEl, this.pageEl.querySelector<HTMLElement>(selector), top, scrollLeft)
     }
     this.d.audio.play('ui')
     this.setNote('')
@@ -862,6 +935,7 @@ export class CaseFileView {
     this.comparisonOpen = false
     this.flash = undefined
     if (!this.selected || this.selected === id) {
+      if (!wasSelected) this.boardBrowseScroll = scrollTop
       if (!this.selected) this.d.audio.play('pin')
       const title = s.engine.evidenceInfo(id)?.title ?? 'الدليل'
       this.selected = this.selected === id ? undefined : id
@@ -992,12 +1066,12 @@ export class CaseFileView {
     return [...evidence, ...deductions, ...dialogues].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   }
 
-  private journal(s: Session): HTMLElement {
+  private journal(s: Session, explicitlyOpened: boolean): HTMLElement {
     const at = this.d.story.chapterIndex(s)
     const story = storyForCase(s.caseId)
     const unlocked = new Set(this.d.story.unlocked(s).map(entry => entry.id))
     const fresh = new Set(story.journal.filter(entry => unlocked.has(entry.id) && !s.state.flags.has(`j_read_${entry.id}`)).map(entry => entry.id))
-    this.d.story.markRead(s)
+    if (explicitlyOpened) this.d.story.markRead(s)
     const knownCharacters = s.knownCharacters()
     const activity = this.caseActivity(s)
     const activityCounts: Record<CaseLogFilter, number> = {
@@ -1021,7 +1095,7 @@ export class CaseFileView {
         ? s.mode === 'realistic' ? formatDateTime(item.at) : item.hour !== undefined ? `ساعة القضية ${formatClock(item.hour)}` : formatDateTime(item.at)
         : 'الوقت غير مسجل في الحفظ القديم'
       const place = item.place ? PLACES[item.place]?.name : undefined
-      return [h('li', { class: `case-activity-item ${item.kind}` },
+      return [h('li', { class: 'case-activity-item', 'data-activity-kind': item.kind },
         h('span', { class: 'case-activity-kind' }, kindName[item.kind]),
         h('b', null, label),
         h('small', null, [time, place].filter(Boolean).join(' · ') || 'المكان غير مسجل'))]
@@ -1096,7 +1170,7 @@ export class CaseFileView {
         const [name, role] = x.label.split(' – ')
         const notes = storyForCase(s.caseId).suspectNotes.filter(n => n.suspect === x.id && s.engine.matches(n.when))
         const current = level(x.id)
-        return h('article', { class: `suspect-file lvl-${current}` },
+        return h('article', { class: `suspect-file lvl-${current}`, 'data-suspect-card': x.id },
           h('div', { class: 'suspect-photo' }, art ? h('img', { src: art.src, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : h('span', { 'aria-hidden': true }, '؟')),
           h('div', { class: 'suspect-info' },
             h('h3', null, name, role && h('small', null, ` · ${role}`)),
@@ -1104,7 +1178,8 @@ export class CaseFileView {
               h('button', { class: `lvl-btn l${value}${current === value ? ' on' : ''}`, role: 'radio', 'aria-checked': String(current === value), onclick: () => setLevel(x.id, value) }, label))),
             notes.length
               ? h('ul', { class: 'suspect-notes' }, notes.map(n => h('li', null, h('b', { class: `tag-${n.label === 'دافع' ? 'motive' : n.label === 'فرصة' ? 'chance' : n.label === 'حجة غياب' ? 'alibi' : 'note'}` }, n.label), n.text)))
-              : h('p', { class: 'cf-empty' }, 'لسه ما اتأكدتش من حاجة عنه.')))
+              : h('p', { class: 'cf-empty' }, 'لسه ما اتأكدتش من حاجة عنه.'),
+            suspectReasonSlip(s, x, KIND_LABEL)))
       }))
   }
 

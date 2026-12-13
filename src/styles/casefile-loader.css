@@ -1,0 +1,4 @@
+#ui > .cf-load-overlay { pointer-events:auto; }
+.cf-load-overlay { position:fixed; inset:0; z-index:25; display:grid; place-items:center; padding:1rem; background:rgb(0 0 0 / .76); }
+.cf-load-card { max-width:28rem; border:1px solid #816b50; border-block-start:3px solid #a04848; border-radius:.6rem; background:#201a17; color:#f7eddc; padding:1rem 1.4rem; text-align:center; }
+.cf-load-card button { min-height:44px; margin:.25rem; }

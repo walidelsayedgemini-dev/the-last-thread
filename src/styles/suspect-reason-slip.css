@@ -1,0 +1,87 @@
+.suspect-reason {
+  margin-block-start: .8rem;
+  padding-block-start: .65rem;
+  border-block-start: 1px dashed #9a795b66;
+  min-inline-size: 0;
+  text-align: start;
+}
+.suspect-reason button, .suspect-reason select {
+  font: inherit;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+}
+.suspect-reason .reason-edit {
+  color: #543b29;
+  background: #ede0c8;
+  border: 1px solid #a88c69;
+  border-radius: 4px;
+  padding: .45rem .7rem;
+  cursor: pointer;
+}
+.suspect-reason .reason-edit[aria-expanded="true"] { background: #dfcca9; }
+.suspect-reason .reason-empty, .suspect-reason .reason-hint {
+  margin: .5rem 0;
+  color: #d9c9af;
+  font-size: .85rem;
+  line-height: 1.65;
+}
+.suspect-reason .reason-paper {
+  position: relative;
+  display: grid;
+  gap: .35rem;
+  margin-block: .7rem .25rem;
+  padding: 1rem .8rem .55rem;
+  color: #372b1e;
+  background: #f4e7b9;
+  border: 1px solid #bba36a;
+  border-radius: 2px 2px 6px 2px;
+  box-shadow: 1px 2px 3px #38230e20;
+  overflow-wrap: anywhere;
+}
+.suspect-reason .reason-paper::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -.2rem;
+  inset-inline-start: 1rem;
+  inline-size: .5rem;
+  block-size: .5rem;
+  border-radius: 50%;
+  background: #8c3429;
+  box-shadow: 0 1px 2px #39201577;
+}
+.suspect-reason .reason-paper small { color: #675333; }
+.suspect-reason .reason-remove {
+  justify-self: start;
+  padding: .25rem .5rem;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #7c342b;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.suspect-reason .reason-editor { display: grid; gap: .5rem; margin-block-start: .5rem; }
+.suspect-reason .reason-editor label { font-size: .9rem; color: #f0dfc5; }
+.suspect-reason .reason-editor select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: .5rem;
+  color: #372b1e;
+  background: #fff9e9;
+  border: 1px solid #a88c69;
+  border-radius: 4px;
+}
+.suspect-reason [data-reason-save] {
+  justify-self: start;
+  padding: .4rem .8rem;
+  background: #594430;
+  color: #fff6df;
+  border: 1px solid #594430;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.suspect-reason button:disabled, .suspect-reason select:disabled { opacity: .55; cursor: default; }
+.suspect-reason button:focus-visible, .suspect-reason select:focus-visible {
+  outline: 3px solid #9b4c23;
+  outline-offset: 3px;
+}

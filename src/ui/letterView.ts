@@ -13,15 +13,17 @@ export class LetterView {
   private readonly notice: HTMLElement
   private timer = 0
   onChange: () => void = () => undefined
+  onPresent: (requested: boolean) => boolean = () => true
   constructor(private readonly audio: Audio) {
     this.reader = h('div', { class: 'letter-reader', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'جواب' })
-    this.notice = h('aside', { class: 'letter-notice', hidden: true, role: 'status', 'aria-live': 'polite' })
+    this.notice = h('aside', { class: 'letter-notice', hidden: true, role: 'status', 'aria-live': 'polite', 'data-notification-letter': '' })
     this.el = h('div', { class: 'letter-layer' }, this.notice, this.reader)
     onSwipe(this.reader, { down: () => this.close() })
   }
   get open(): boolean {
     return !this.reader.hidden
   }
+  get noticeOpen(): boolean { return !this.notice.hidden }
   /** Letters that have reached the player (stored as flags), oldest first. */
   delivered(s: Session): Letter[] {
     return LETTERS.filter(l => s.isLetterDelivered(l.id))
@@ -38,6 +40,7 @@ export class LetterView {
   }
   /** Envelope slides in; the player opens it now or later from the mailbox. */
   announce(s: Session, letter: Letter, more = 0): void {
+    if (!this.onPresent(false)) return
     window.clearTimeout(this.timer)
     this.audio.play('paper')
     setChildren(this.notice,
@@ -54,6 +57,8 @@ export class LetterView {
     this.timer = window.setTimeout(() => { this.notice.hidden = true }, 9000)
   }
   openLetter(s: Session, letter: Letter): void {
+    if (!this.onPresent(true)) return
+    this.hideNotice()
     s.markLetterRead(letter.id)
     this.audio.play('paper')
     const kind = LETTER_KIND[letter.kind]

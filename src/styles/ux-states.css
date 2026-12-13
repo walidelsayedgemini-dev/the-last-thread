@@ -118,9 +118,9 @@ body.reduced-motion .travel-map * { animation: none !important; transition: none
 #ui > .casefile .case-activity-filter:disabled { opacity: .48; cursor: not-allowed; }
 #ui > .casefile .case-activity-list { display: grid; gap: 6px; max-height: 34vh; overflow: auto; margin: 0; padding: 0 2px 0 0; list-style: none; }
 #ui > .casefile .case-activity-item { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 2px 10px; align-items: start; padding: 8px 10px; border: 1px solid #ffffff16; border-inline-start: 3px solid #8ea1a6; background: #ffffff08; }
-#ui > .casefile .case-activity-item.dialogue { border-inline-start-color: #73c9ce; }
-#ui > .casefile .case-activity-item.evidence { border-inline-start-color: var(--gold); }
-#ui > .casefile .case-activity-item.deduction { border-inline-start-color: #ef7078; }
+#ui > .casefile .case-activity-item[data-activity-kind="dialogue"] { border-inline-start-color: #73c9ce; }
+#ui > .casefile .case-activity-item[data-activity-kind="evidence"] { border-inline-start-color: var(--gold); }
+#ui > .casefile .case-activity-item[data-activity-kind="deduction"] { border-inline-start-color: #ef7078; }
 #ui > .casefile .case-activity-kind { grid-row: 1 / span 2; padding: 2px 5px; border: 1px solid #ffffff2c; color: #c8d2d4; font-size: .75rem; text-align: center; }
 #ui > .casefile .case-activity-item > b { color: #f3eee2; line-height: 1.5; }
 #ui > .casefile .case-activity-item > small { color: #b8c3c3; font-size: .78rem; line-height: 1.55; }
