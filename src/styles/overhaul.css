@@ -22,7 +22,7 @@
 .seg .chip { color: var(--bone); }
 
 /* ---- Readability ---- */
-.page p, .cf-page p, .ev-sum, .ev-detail { line-height: 1.85; }
+.cf-page p, .ev-sum, .ev-detail { line-height: 1.85; }
 .ev-sum, .ev-detail, .sel-detail p, .deductions { font-size: calc(0.98rem * var(--text-scale, 1)) !important; }
 
 /* ---- Evidence placeholders ---- */

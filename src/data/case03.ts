@@ -1,4 +1,5 @@
 import type { CaseFile, DeductionId } from './types'
+import { CASE_03_INTRO } from './caseIntros'
 
 /** The links the accusation is gated on; the board hint and the accusation checklist read this list. */
 export const CASE03_SOLUTION: DeductionId[] = [
@@ -7,13 +8,7 @@ export const CASE03_SOLUTION: DeductionId[] = [
 
 /** Case 03 — the water route beneath the land files. */
 export const CASE_03: CaseFile = {
-  id: 'case03', number: '٣', title: 'أثر في الطين', tagline: 'المَيّه غيّرت مجراها… والورق بيحاول يغيّر الحقيقة.',
-  intro: [
-    'بعد دفتر أدهم، وصل لمحمود ظرف صغير فيه صورة لطين متشقق وخط أحمر عند مجرى الترعة.',
-    'على ظهر الصورة: «اللي غيّر طريق الميّه، غيّر طريق الأرض كمان».',
-    'رجعت أبيس. الطريق الجديد لسه واقف، لكن الفلاحين بيقولوا إن الميّه بدأت تنقص بالليل.',
-    'المرة دي الخيط مش على باب… الخيط غاطس في الطين، وكل شاهد ماسك جزء من مجراه.',
-  ],
+  ...CASE_03_INTRO,
   suspects: [
     { id: 'hoda', label: 'هدى – سكرتيرة الجمعية الزراعية' },
     { id: 'omar', label: 'عمر – مراقب بوابة الترعة' },

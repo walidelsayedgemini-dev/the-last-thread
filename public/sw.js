@@ -4,6 +4,7 @@ const STAGING_PREFIX = 'ltt-offline-stage-v1-'
 const RUNTIME_CACHE = /^ltt-cache-v\d+$/
 // Runtime cache: scene art, voice clips (including audio/voice/), music and fonts enter when requested.
 const ASSET_CACHE = /\/(?:assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[^/]+|audio\/(?:voice\/)?[^/]+\.(?:mp3|ogg|wav)|fonts\/[^/]+\.woff2)$/
+const IMMUTABLE_ASSET = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css)$/i
 const SCRIPT_ASSET = /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.js$/i
 
 function appScope() {
@@ -258,6 +259,25 @@ self.addEventListener('fetch', event => {
   if (!isAppUrl(url)) return
   const rangeHeader = request.headers.get('range')
 
+  if (IMMUTABLE_ASSET.test(url.pathname) && !rangeHeader) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME)
+      const cached = await cache.match(request)
+      if (cached) return cached
+      const packaged = await matchOfflinePack(request)
+      if (packaged) return packaged
+      try {
+        const response = await fetch(request)
+        if (response.ok && response.status === 200) {
+          try { await cache.put(request, response.clone()) } catch { /* return fresh asset even if storage is full */ }
+        }
+        return response
+      } catch {
+        return Response.error()
+      }
+    })())
+    return
+  }
   if (SCRIPT_ASSET.test(url.pathname)) {
     event.respondWith((async () => {
       const packaged = await matchOfflinePack(request)
@@ -298,18 +318,25 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
     event.respondWith((async () => {
       try {
-        const response = await fetch(request)
-        if (response.ok) void caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()))
+        const response = await fetch(request, { cache: 'no-cache' })
+        if (response.ok && response.status === 200) {
+          const cachedCopy = response.clone()
+          const cacheWrite = caches.open(CACHE_NAME)
+            .then(cache => cache.put(request, cachedCopy))
+            .catch(() => undefined)
+          event.waitUntil?.(cacheWrite)
+        }
         return response
       } catch {
+        const scope = appScope()
+        const canonicalDocument = new Request(new URL('index.html', scope).href)
         const packaged = await matchOfflinePack(request)
         if (packaged) return packaged
+        const packagedIndex = await matchOfflinePack(canonicalDocument)
+        if (packagedIndex) return packagedIndex
         const cache = await caches.open(CACHE_NAME)
-        const cached = await cache.match(request)
-        if (cached) return cached
-        const indexUrl = new URL('index.html', appScope()).href
-        return await matchOfflinePack(new Request(indexUrl))
-          ?? await cache.match(indexUrl)
+        return await cache.match(request)
+          ?? await cache.match(canonicalDocument)
           ?? Response.error()
       }
     })())
