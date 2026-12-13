@@ -1,6 +1,6 @@
 import { arabicDigits } from '../core/clock'
 import { defaultPreferences, serviceUrl, type Settings } from '../engine/save'
-import { OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, type OfflinePackFailure, type OfflinePackProgress, type OfflinePackStatus } from '../services/offlinePacks'
+import { OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, type OfflinePackFailure, type OfflinePackProgress, type OfflinePackStatus } from '../services/offlineProtocol'
 import { h } from './dom'
 
 export type SettingsPageActions = {

@@ -28,7 +28,8 @@ import { ProfileService, type Profile } from './services/profiles'
 import { CrashReporter } from './services/crash'
 import { LocalStorageAdapter, MemoryStorage } from './services/storage'
 import { onAppStateChange, onBackButton } from './services/native'
-import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
+import { OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT } from './services/offlineProtocol'
+import { downloadOfflinePack, getOfflinePackStatus, offlinePackFailureReason } from './services/offlineWorker'
 import { saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
 import { Shell } from './ui/shell'
 
@@ -113,8 +114,10 @@ async function boot(): Promise<void> {
         reportOfflinePack({ kind: 'status', status: { ready: false } })
         return
       }
-      const assets = buildOfflinePackAssets(caseId)
-      void downloadOfflinePack(caseId, assets, progress => reportOfflinePack({ kind: 'progress', caseId, progress }))
+      // Asset enumeration imports the full active-case data only after the user explicitly asks
+      // for an offline pack; status checks remain in the small cold worker module above.
+      void import('./services/offlinePacks').then(({ buildOfflinePackAssets }) => buildOfflinePackAssets(caseId))
+        .then(assets => downloadOfflinePack(caseId, assets, progress => reportOfflinePack({ kind: 'progress', caseId, progress })))
         .then(status => reportOfflinePack({ kind: 'ready', caseId, status }))
         .catch(error => reportOfflinePack({ kind: 'error', caseId, reason: offlinePackFailureReason(error) }))
     }

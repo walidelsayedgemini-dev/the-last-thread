@@ -1,16 +1,11 @@
 import type { CaseFile, DeductionId } from './types'
+import { CASE_02_INTRO } from './caseIntros'
 
 /** The links the accusation is gated on; the board hint and the accusation checklist read this list. */
 export const CASE02_SOLUTION: DeductionId[] = ['d02_route', 'd02_forgery', 'd02_betrayal']
 /** Case 02 identifies the missing partner from the 1998 photo and the delivery chain at the sea wall. */
 export const CASE_02: CaseFile = {
-  id: 'case02', number: '٢', title: 'الراجل التالت', tagline: 'الصورة اتقصّت… بس الظل ساب بصمته.',
-  intro: [
-    'محمود رجع، لكن صورة «شركاء – ١٩٩٨» فضلت ناقصة. قال إن اللي كان ورا العدسة عرف أسرارهم أكتر من أي حد.',
-    'بعدها بيوم، ظهر ظرف أسود على مكتبه من غير اسم ولا طابع. جواه تذكرة بحرية وشريط نيجاتيف مقطوع.',
-    'على ظهر الشريط جملة واحدة: «اللي باع السر، لسه بيقبض تمنه عند البحر». ورقم ٧ مكتوب بقلم أزرق.',
-    'اتبع طريق الحقيبة، وافصل بين اللي سلّم واللي استلم… لحد ما تعرف مين اتشال من الصورة وليه.',
-  ],
+  ...CASE_02_INTRO,
   suspects: [
     { id: 'salma', label: 'سلمى – موظفة الأرشيف' },
     { id: 'nabil', label: 'نبيل – سواق الميكروباص' },

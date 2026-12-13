@@ -1,6 +1,7 @@
 import type { CaseFile, DeductionId, Gate } from './types'
 import { ARCHIVE_DEDUCTION, ARCHIVE_EVIDENCE, ARCHIVE_HOTSPOTS, ARCHIVE_OBJECTIVES } from './amnaArchive'
 import { BOUNDARY_STONE_SHIFT_TEXT } from './boundaryStone'
+import { CASE_01_INTRO } from './caseIntros'
 
 /**
  * The links the accusation is gated on. Objectives, hints and the finale all read this one list,
@@ -27,14 +28,7 @@ export const GATES = {
  * leads that raise the completeness grade and unlock the full ending.
  */
 export const CASE_01: CaseFile = {
-  id: 'case01',
-  number: '١',
-  title: 'خيط القطعة ١٥',
-  tagline: 'خالك اختفى… وساب لك خيط أحمر.',
-  intro: [
-    'أبيس. الساعة قرّبت على المغرب. من تلات أيام خالك محمود اتّصل بيك، ومن يومها اختفى.',
-    'وصلت قدّام بيته. الباب مقفول، وفي خيط أحمر مربوط في المقبض. قرّب وبصّ عليه يا {player}.',
-  ],
+  ...CASE_01_INTRO,
 
   suspects: [
     { id: 'shawky', label: 'المعلم شوقي – سمسار أراضي' },

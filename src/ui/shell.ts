@@ -4,8 +4,7 @@
  */
 import { arabicDigits } from '../core/clock'
 import { fillText } from '../core/dialogue'
-import { CASE_01 } from '../data/case01'
-import { getCase } from '../data/cases'
+import { CASE_01_INTRO, CASE_INTROS } from '../data/caseIntros'
 import { CHARACTERS } from '../data/characters'
 import { endingConsequences, endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
@@ -234,7 +233,7 @@ export class Shell {
         h('div', { class: 'title-copy' },
           h('p', { class: 'title-kicker' }, h('span', { class: 'title-live' }), 'آخر اتصال • منذ ٣ أيام'),
           this.logo(),
-          h('p', { class: 'tagline' }, CASE_01.tagline),
+          h('p', { class: 'tagline' }, CASE_01_INTRO.tagline),
           h('div', { class: 'title-location' },
             h('span', { class: 'title-location-mark', 'aria-hidden': true }, '⌖'),
             h('span', null, 'أبيس / عزبة ١٥'),
@@ -363,7 +362,7 @@ export class Shell {
   /** Draw the canonical opening before the lazy gameplay runtime has downloaded. */
   showIntroPreview(profile: Profile): void {
     this.renderIntro({
-      caseFile: CASE_01,
+      caseFile: CASE_01_INTRO,
       fill: text => fillText(text, { player: profile.avatar.name, home: profile.avatar.home }),
     })
   }
@@ -446,7 +445,7 @@ export class Shell {
     const st = session.progress.stats
     const found = session.state.evidence.size
     const next = session.nextCaseId()
-    const nextFile = next ? getCase(next) : undefined
+    const nextFile = next ? CASE_INTROS[next] : undefined
     const stars = h('div', { class: 'stars', 'aria-label': `${report.stars} من ٥ نجوم` },
       [1, 2, 3, 4, 5].map(i => h('span', { class: i <= report.stars ? 'on' : '', style: { '--d': `${i * 0.12}s` } }, '★')))
     const missedCount = report.missed.length
