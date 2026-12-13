@@ -597,6 +597,18 @@ body.clear-font .stamp, body.clear-font .cf-stamp { font-family: 'Reem Kufi', 'C
 /* Shared readability rule: settings paragraphs render before the lazy runtime exists. */
 .page p { line-height: 1.85; }
 
+/* Title art and vignette used to be in the all-screen bundle; keep them on the cold path. */
+.page.title .title-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 30% 50%;
+  opacity: 0.62; animation: title-pan 40s ease-in-out infinite alternate;
+}
+.page.title .title-atmosphere::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(270deg, #070d12f2 0%, #070d12b8 38%, #070d1230 70%, #070d1266 100%), linear-gradient(0deg, #070d12 0%, transparent 35%);
+}
+@keyframes title-pan { from { transform: scale(1.04) translateX(0); } to { transform: scale(1.1) translateX(-1.5%); } }
+.reduced-motion .page.title .title-bg { animation: none; }
+
 .reduced-motion .title-glow,
 .reduced-motion .title-live,
 .reduced-motion .page.title .logo::after { animation: none; }
