@@ -3,19 +3,20 @@
  * Rendered as full-screen "case file" pages; the HUD and overlays live in their own modules.
  */
 import { arabicDigits } from '../core/clock'
+import { fillText } from '../core/dialogue'
 import { CASE_01 } from '../data/case01'
 import { getCase } from '../data/cases'
 import { CHARACTERS } from '../data/characters'
 import { endingConsequences, endingLines } from '../data/endings'
 import { PATHS, dominantPath } from '../data/life'
 import { voicePath } from '../data/voice'
-import type { GameMode } from '../data/types'
+import type { CaseFile, GameMode } from '../data/types'
 import type { Audio } from '../engine/audio'
 import type { Settings, SettingsStore } from '../engine/save'
 import { ACHIEVEMENTS, getAchievement } from '../game/achievements'
 import type { TitleResume } from '../game/menuResume'
 import type { Session } from '../game/session'
-import { HOMES, MAX_PROFILES, type Avatar, type ProfileService } from '../services/profiles'
+import { HOMES, MAX_PROFILES, type Avatar, type Profile, type ProfileService } from '../services/profiles'
 import '../styles/entry-refine.css'
 import '../styles/title-shell.css'
 import { cinematicUrl, playerPortrait, portraitUrl, titleArt } from './art'
@@ -64,6 +65,8 @@ export class Shell {
   private typer?: { el: HTMLElement; full: string; at: number; done: () => void }
   private revealIntro?: () => void
   private introTimer?: number
+  private introTicker?: number
+  private introLastTick = 0
   private createBack: ScreenId = 'title'
 
   constructor(
@@ -82,7 +85,10 @@ export class Shell {
   frame(dt: number): void {
     const t = this.typer
     if (!t) return
-    t.at += dt * 42
+    const now = performance.now()
+    const elapsed = this.introLastTick ? Math.min(0.1, Math.max(0, (now - this.introLastTick) / 1000)) : dt
+    this.introLastTick = now
+    t.at += elapsed * 42
     t.el.textContent = t.full.slice(0, Math.floor(t.at))
     if (t.at >= t.full.length) {
       this.typer = undefined
@@ -96,6 +102,9 @@ export class Shell {
     this.typer = undefined
     this.revealIntro = undefined
     window.clearTimeout(this.introTimer)
+    window.clearInterval(this.introTicker)
+    this.introTicker = undefined
+    this.introLastTick = 0
     this.el.hidden = screen === 'none'
     this.el.dataset.screen = screen
     const page = {
@@ -344,11 +353,29 @@ export class Shell {
 
   /** Let players read at their own pace before entering the investigation. */
   showIntro(session: Session): void {
+    this.renderIntro({ caseFile: session.caseFile, fill: text => session.fill(text) })
+  }
+
+  /** Draw the canonical opening before the lazy gameplay runtime has downloaded. */
+  showIntroPreview(profile: Profile): void {
+    this.renderIntro({
+      caseFile: CASE_01,
+      fill: text => fillText(text, { player: profile.avatar.name, home: profile.avatar.home }),
+    })
+  }
+
+  private renderIntro(source: { caseFile: Pick<CaseFile, 'id' | 'number' | 'title' | 'intro'>; fill: (text: string) => string }): void {
     this.screen = 'intro'
     this.el.hidden = false
     this.el.dataset.screen = 'intro'
-    const file = session.caseFile
-    const lines = file.intro.map(l => session.fill(l))
+    this.typer = undefined
+    this.revealIntro = undefined
+    window.clearTimeout(this.introTimer)
+    window.clearInterval(this.introTicker)
+    this.introTicker = undefined
+    this.introLastTick = 0
+    const file = source.caseFile
+    const lines = file.intro.map(line => source.fill(line))
     const body = h('div', { class: 'intro-lines', id: 'intro-story-text', role: 'region', 'aria-label': 'مقدمة القضية' })
     const introImageId = (index: number) => file.id === 'case01'
       ? ['case01-phone-call', 'case01-red-thread-door', 'case01-microbus-dawn'][Math.min(index, 2)]
@@ -368,6 +395,8 @@ export class Shell {
       this.revealIntro = undefined
       reveal.hidden = true
       start.textContent = 'ابدأ التحقيق'
+      window.clearInterval(this.introTicker)
+      this.introTicker = undefined
     }
     setChildren(this.el, h('section', { class: 'page intro' },
       visual, h('div', { class: 'intro-copy' }, h('div', { class: 'stamp' }, `ملف رقم ${file.number}`), h('h2', null, file.title), body,
@@ -398,6 +427,8 @@ export class Shell {
       body.append(p)
       this.s.audio.play('paper')
       this.typer = { el: p, full: lines[i++], at: 0, done: () => { this.introTimer = window.setTimeout(next, 450) } }
+      this.introLastTick = performance.now()
+      if (this.introTicker === undefined) this.introTicker = window.setInterval(() => this.frame(1 / 60), 16)
     }
     next()
   }

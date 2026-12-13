@@ -16,55 +16,44 @@ import './styles/clue-details.css'
 import './styles/memory.css'
 import './styles/ux-states.css'
 import './styles/finishing-pass.css'
-import { arabicDigits, cairoStamp, formatClock, nowFromQuery } from './core/clock'
-import type { CaseEvent } from './core/caseState'
-import { CHARACTER_LIST } from './data/characters'
-import { PATHS } from './data/life'
-import { PLACE_LIST, PLACES } from './data/places'
-import type { CharacterId, Hotspot, PlaceId } from './data/types'
+import { cairoStamp, nowFromQuery } from './core/clock'
 import { Audio } from './engine/audio'
-import { GameLoop } from './engine/loop'
-import { rootFontSize, SettingsStore, type Settings } from './engine/save'
-import { Session } from './game/session'
-import { buildReturnSummary } from './game/returnSummary'
-import { captureAtlasTitleLabels, markAtlasTitleActive, readTitleResume, saveStoryTitleResume, storyHasStarted, type TitleResume } from './game/menuResume'
-import { haptic, onAppStateChange, onBackButton } from './services/native'
-import { EventsDb, JsonUrlProvider } from './services/eventsDb'
-import { voicePath } from './data/voice'
-import { HintService, RemoteChatProvider } from './services/hints'
+import { rootFontSize, SettingsStore } from './engine/save'
+import { type RuntimeHandle } from './game/app'
+import { captureAtlasTitleLabels, markAtlasTitleActive, readTitleResume, storyHasStarted, type TitleResume } from './game/menuResume'
 import { ProfileService, type Profile } from './services/profiles'
-import { LocalStorageAdapter, MemoryStorage } from './services/storage'
-import { achievementContext, evaluateAchievements } from './game/achievements'
 import { CrashReporter } from './services/crash'
+import { LocalStorageAdapter, MemoryStorage } from './services/storage'
+import { onAppStateChange, onBackButton } from './services/native'
 import { buildOfflinePackAssets, downloadOfflinePack, getOfflinePackStatus, OFFLINE_PACK_REQUEST_EVENT, OFFLINE_PACK_STATE_EVENT, offlinePackFailureReason } from './services/offlinePacks'
-import { CaseFileView } from './ui/casefile'
-import { LockerView } from './ui/clueDetails'
-import type { MemoryView } from './ui/memoryView'
-import { DialogueView } from './ui/dialogueView'
-import { HelpView } from './ui/helpView'
-import { Hud } from './ui/hud'
-import { LetterView } from './ui/letterView'
-import { ArrivalCard } from './ui/worldFx'
-import { FlashFx, LensView, RecapView, SaveChip, TravelView, buzz, configureSpeech, speech } from './ui/extras'
-import { EVIDENCE_ART } from './ui/visualAssets'
-import { InvestigationView } from './ui/investigation'
+import { saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
 import { Shell } from './ui/shell'
-import { StoryDirector } from './ui/storyView'
-import { isSuccessfulHintResult, Tutorial } from './ui/tutorial'
-import { loadSeed, prepareRuntime, saveDataEnabled, shouldStartTitleMusicForGesture } from './runtime/startup'
 
-function nearestPlace(zone: 'abis' | 'city', x: number, z: number): PlaceId {
-  const candidates = PLACE_LIST.filter(place => place.district === zone)
-  const closest = candidates.sort((a, b) => Math.hypot(a.pos.x - x, a.pos.z - z) - Math.hypot(b.pos.x - x, b.pos.z - z))[0]
-  return closest?.id ?? (zone === 'city' ? 'raml_stop' : 'zeinab_home')
+const TITLE_MUSIC = new URL('audio/title.mp3', document.baseURI).href
+
+type AtlasState = {
+  open: boolean
+  observer?: MutationObserver
+}
+
+function renderFatal(error: unknown): void {
+  console.error(error)
+  const el = document.getElementById('ui')
+  if (!el) return
+  el.replaceChildren()
+  const d = document.createElement('div')
+  d.className = 'fatal'
+  d.textContent = `تعذّر تشغيل اللعبة: ${String((error as Error)?.message ?? error)}`
+  el.append(d)
 }
 
 async function boot(): Promise<void> {
   const ui = document.getElementById('ui')!
   const splash = document.getElementById('splash')
   // `?autostart` uses throwaway memory storage; the explicit storage-test query exercises localStorage degradation.
-  const auto = new URLSearchParams(location.search).get('autostart')
-  const storageTest = new URLSearchParams(location.search).has('storage-test')
+  const query = new URLSearchParams(location.search)
+  const auto = query.get('autostart')
+  const storageTest = query.has('storage-test')
   let onStorageDegraded = () => {}
   const storage = (auto === 'story' || auto === 'realistic') && !storageTest
     ? new MemoryStorage() : new LocalStorageAdapter(() => onStorageDegraded())
@@ -74,26 +63,38 @@ async function boot(): Promise<void> {
   const profiles = new ProfileService(storage)
   const now = nowFromQuery(location.search, () => cairoStamp(new Date()))
   const audio = new Audio()
+  const atlas: AtlasState = { open: false }
+  let shell!: Shell
+  let runtimePromise: Promise<RuntimeHandle> | undefined
+  let runtimeHandle: RuntimeHandle | undefined
+  let createPending = false
+  let titleHydrationRequested = false
+  let appActive = !document.hidden
 
-  // ---- Services -------------------------------------------------------------------------------------------------
-  const events = new EventsDb(storage, settings.data.eventsUrl ? [new JsonUrlProvider('custom', settings.data.eventsUrl)] : [])
-  const hints = new HintService(undefined, settings.data.hintEndpoint ? new RemoteChatProvider(settings.data.hintEndpoint) : undefined)
+  const applyColdSettings = (): void => {
+    const d = settings.data
+    audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted, d.ambientVolume, d.voiceVolume, d.voiceEnabled)
+    document.body.classList.toggle('reduced-motion', d.reducedMotion)
+    document.body.classList.toggle('clear-font', d.clearFont)
+    document.body.classList.toggle('simple', d.simpleMode)
+    document.body.classList.toggle('high-contrast', d.highContrast)
+    document.documentElement.dataset.textSize = d.textSize
+    document.documentElement.style.setProperty('--text-scale', String(d.textScale))
+    document.documentElement.style.fontSize = `${rootFontSize(d)}px`
+  }
+  applyColdSettings()
 
-  let session: Session | undefined
-  let loopRef: GameLoop | undefined
-  let unsubscribeCase: (() => void) | undefined
-  let currentPlace: PlaceId = 'zeinab_home'
-  let active = false
-  let paused = false
-  let saveTimer = 0
-  let recapShown = false
-  let endingTimer = 0
-  let runtimeReady: Promise<void> = Promise.resolve()
-
-  const offlineCaseId = () => session?.caseId ?? profiles.active?.progress.caseId
   const reportOfflinePack = (detail: Record<string, unknown>) => {
     window.dispatchEvent(new CustomEvent(OFFLINE_PACK_STATE_EVENT, { detail }))
   }
+  const offlineCaseId = () => {
+    const active = profiles.active
+    if (active) return active.progress.caseId
+    const latest = profiles.list().sort((a, b) => b.updatedAt - a.updatedAt)[0]
+    return latest ? profiles.get(latest.id)?.progress.caseId : undefined
+  }
+  // Settings can be opened from the title before the lazy runtime exists. Keep this listener in
+  // the cold entry so a prior profile can still report/download its pack without booting gameplay.
   window.addEventListener(OFFLINE_PACK_REQUEST_EVENT, event => {
     const action = (event as CustomEvent<{ action?: string }>).detail?.action
     const caseId = offlineCaseId()
@@ -116,796 +117,165 @@ async function boot(): Promise<void> {
     }
   })
 
-  const applySettings = (d: Settings) => {
-    audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted, d.ambientVolume, d.voiceVolume, d.voiceEnabled)
-    // Read-aloud runs on Web Speech, outside the Web Audio buses, so it gets the same volume/mute
-    // settings and ducks the bed while it speaks.
-    configureSpeech({ volume: () => d.voiceVolume, muted: () => d.muted, enabled: () => d.voiceEnabled, duck: on => audio.setSpeechDuck(on) })
-    document.body.classList.toggle('reduced-motion', d.reducedMotion)
-    document.body.classList.toggle('clear-font', d.clearFont)
-    document.body.classList.toggle('simple', d.simpleMode)
-    document.body.classList.toggle('high-contrast', d.highContrast)
-    document.documentElement.dataset.textSize = d.textSize
-    document.documentElement.style.setProperty('--text-scale', String(d.textScale))
-    document.documentElement.style.fontSize = `${rootFontSize(d)}px`
+  const fatal = (error: unknown) => renderFatal(error)
+  const queue = (action: (runtime: RuntimeHandle) => void): void => {
+    void ensureRuntime().then(action).catch(fatal)
   }
-  const MUSIC = {
-    title: new URL('audio/title.mp3', document.baseURI).href,
-    abis: new URL('audio/abis.mp3', document.baseURI).href,
-    city: new URL('audio/city.mp3', document.baseURI).href,
+  const ensureRuntime = (): Promise<RuntimeHandle> => {
+    if (!runtimePromise) {
+      runtimePromise = import('./game/app').then(({ startRuntime }) => startRuntime({
+        ui,
+        shell,
+        storage,
+        settings,
+        crash,
+        profiles,
+        audio,
+        now,
+        auto: auto === 'story' || auto === 'realistic' ? auto : undefined,
+        atlasOpen: () => atlas.open,
+        setStorageDegradedHandler: handler => { onStorageDegraded = handler },
+        onTitleResumeHydrated: () => {
+          if (!titleHydrationRequested) return
+          titleHydrationRequested = false
+          if (!atlas.open && shell.screen === 'title') shell.go('title')
+        },
+      })).then(runtime => {
+        runtimeHandle = runtime
+        runtime.appState(appActive)
+        return runtime
+      })
+    }
+    return runtimePromise
   }
-  const musicFor = (id: PlaceId) => (PLACES[id]?.district === 'city' ? MUSIC.city : MUSIC.abis)
-
-  // ---- 2D investigation UI -------------------------------------------------------------------------------------
-  const story = new StoryDirector(audio)
-  const letters = new LetterView(audio)
-  const help = new HelpView()
-  const arrival = new ArrivalCard()
-  const lens = new LensView()
-  const travel = new TravelView()
-  const recap = new RecapView()
-  const saveChip = new SaveChip(() => {
-    if (!session) return
-    session.save()
-    const json = profiles.exportProfile(session.profile.id)
-    if (!json) return
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-    a.download = 'al-khayt-al-akheer-save.json'
-    a.click()
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-  })
-  onStorageDegraded = () => saveChip.flash('degraded')
-  if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
-  const fx = new FlashFx()
-  const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
-  const hud = new Hud()
-  const tutorial = new Tutorial({
-    onComplete: () => {
-      if (!session) return
-      session.progress.tutorial.completed = true
-      session.save()
-    },
-  })
-  const caseFile = new CaseFileView({
-    audio,
-    events,
-    story,
-    letters,
-    lens,
-    simple: () => settings.data.simpleMode,
-    where: () => {
-      const pos = session?.progress.position ?? { zone: 'abis' as const, x: 30, z: 232, yaw: 0 }
-      return { zone: pos.zone, x: pos.x, z: pos.z }
-    },
-    onClose: () => window.setTimeout(storyCheck, 350),
-    onAccused: result => {
-      if (result === 'ok') {
-        haptic('success')
-        caseFile.close()
-        scheduleEnding()
-        return
-      }
-      if (result === 'wrong-culprit' || result === 'wrong-motive') {
-        audio.play('wrong')
-        haptic('error')
-        hud.toast('اتهام غلط: الشخص اتضايق، والساعة عدّت، والتقدير اتخصم منه.', 'warn')
-        investigation.refresh()
-      }
-    },
-  })
-  const investigation = new InvestigationView({
-    audio,
-    onHotspot: hotspot => handleHotspot(hotspot),
-    onTalk: id => beginDialogue(id),
-    onPlaceChange: id => persistPlace(id),
-    onCaseFile: () => openCaseFile(),
-    onHint: () => void askHint(),
-    onPause: () => pause(),
-    onMail: () => { if (session && active && !paused) caseFile.show(session, 'letters') },
-    onHelp: () => showHelp(),
-    onFarPlace: (id: PlaceId) => {
-      const stop = PLACES[PLACES[currentPlace].district === 'city' ? 'raml_stop' : 'abis_stop']
-      hud.toast(`${PLACES[id].name} خارج منطقتك الحالية. اذهب إلى ${stop.short} واستخدم علامة السفر للانتقال.`, 'info')
-    },
-    onMute: () => { settings.update({ muted: !settings.data.muted }); applySettings(settings.data); investigation.refresh() },
-    onTextSize: () => { const order = ['normal', 'large', 'xlarge'] as const; settings.update({ textSize: order[(order.indexOf(settings.data.textSize) + 1) % 3] }); applySettings(settings.data); hud.toast('حجم الخط: ' + ({ normal: 'عادي', large: 'كبير', xlarge: 'كبير جدًا' })[settings.data.textSize], 'info') },
-    isMuted: () => settings.data.muted,
-    mailCount: () => (session ? letters.unreadCount(session) : 0),
-  })
-
-  let memoryView: MemoryView | undefined
-  let atlasOpen = false
-  let atlasResumeObserver: MutationObserver | undefined
-  // As in Yassin's archive, one device notebook is reachable from every entry point.
-  // It never consumes a profile slot or rewrites a completed case.
-  async function showAtlas(): Promise<void> {
-    if (atlasOpen) return
-    atlasOpen = true
+  const setAppActive = (next: boolean): void => {
+    if (appActive === next) return
+    appActive = next
+    if (runtimeHandle) runtimeHandle.appState(next)
+    else if (next) audio.releaseMusic()
+    else audio.holdMusic()
+  }
+  document.addEventListener('visibilitychange', () => setAppActive(!document.hidden))
+  onAppStateChange(setAppActive)
+  const showAtlas = async (): Promise<void> => {
+    if (atlas.open) return
+    atlas.open = true
     const screen = shell.screen
     try {
       const { openAtlas } = await import('./atlas/view')
-      if (shell.screen !== screen) { atlasOpen = false; return }
+      if (shell.screen !== screen) { atlas.open = false; return }
       const stopAtlasTracking = () => {
-        atlasResumeObserver?.disconnect()
-        atlasResumeObserver = undefined
-        atlasOpen = false
+        atlas.observer?.disconnect()
+        atlas.observer = undefined
+        atlas.open = false
         if (screen === 'title' && shell.screen === 'title') {
           shell.go('title')
-          if (!saveDataEnabled()) audio.playMusic(MUSIC.title, { loop: true })
+          if (!saveDataEnabled()) audio.playMusic(TITLE_MUSIC, { loop: true })
         }
       }
-      openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: stopAtlasTracking })
+      await openAtlas({ slot: auto === 'story' || auto === 'realistic' ? 'preview' : 'device', exit: stopAtlasTracking })
+      if (shell.screen !== screen || !document.querySelector('[data-atlas-root]')) {
+        atlas.open = false
+        atlas.observer?.disconnect()
+        atlas.observer = undefined
+        return
+      }
       if (auto !== 'story' && auto !== 'realistic') {
         markAtlasTitleActive()
         captureAtlasTitleLabels()
-        atlasResumeObserver?.disconnect()
-        atlasResumeObserver = new MutationObserver(() => captureAtlasTitleLabels())
-        atlasResumeObserver.observe(document.body, { childList: true, subtree: true })
+        atlas.observer?.disconnect()
+        atlas.observer = new MutationObserver(() => captureAtlasTitleLabels())
+        atlas.observer.observe(document.body, { childList: true, subtree: true })
       }
-    } catch {
-      atlasOpen = false
-      atlasResumeObserver?.disconnect()
-      atlasResumeObserver = undefined
-      hud.toast('دفتر الأثر ما تحمّلش. اتأكد من الاتصال وافتحه تاني؛ تقدمك القديم محفوظ.', 'warn')
+    } catch (error) {
+      atlas.open = false
+      atlas.observer?.disconnect()
+      atlas.observer = undefined
+      console.error(error)
+      // The gameplay runtime owns the HUD, so title-time Atlas failures are reported by the shell.
+      shell.go(screen)
     }
   }
-  const shell = new Shell({ settings, profiles, audio }, {
-    play: id => void beginProfile(profiles.select(id)),
-    create: (avatar, mode) => void beginProfile(profiles.create(avatar, mode), 'force'),
-    resume: () => resume(),
+
+  shell = new Shell({ settings, profiles, audio }, {
+    play: id => queue(runtime => runtime.play(id)),
+    create: (avatar, mode) => {
+      if (createPending) return
+      if (!profiles.canCreate) {
+        shell.go('profiles', 'title')
+        return
+      }
+      createPending = true
+      let profile: Profile
+      try {
+        profile = profiles.create(avatar, mode)
+        shell.showIntroPreview(profile)
+      } catch (error) {
+        createPending = false
+        if (!profiles.canCreate) shell.go('profiles', 'title')
+        else fatal(error)
+        return
+      }
+      void ensureRuntime().then(runtime => runtime.create(profile)).catch(fatal).finally(() => { createPending = false })
+    },
+    resume: () => queue(runtime => runtime.resume()),
     titleResume: () => {
       const saved = readTitleResume()
+      if (!saved && profiles.list().some(item => {
+        const profile = profiles.get(item.id)
+        return Boolean(profile && storyHasStarted(profile.progress))
+      })) {
+        titleHydrationRequested = true
+        void ensureRuntime()
+      }
       if (!saved) return undefined
       if (saved.source === 'story' && !profiles.list().some(item => item.id === saved.profileId)) return undefined
       return saved
     },
     continueTitle: (saved: TitleResume) => {
       if (saved.source === 'atlas') { void showAtlas(); return }
-      void beginProfile(profiles.select(saved.profileId))
+      queue(runtime => runtime.continueStory(saved))
     },
-    quit: () => quit(),
-    atlas: () => void showAtlas(),
-    memoryCampaign: async () => {
-      const screen = shell.screen
-      try {
-        const { MemoryView: Archive } = await import('./ui/memoryView')
-        if (screen !== shell.screen) return
-        if (!memoryView) { memoryView = new Archive(storage); ui.append(memoryView.el) }
-        memoryView.show()
-      } catch { hud.toast('الأرشيف ما تحمّلش. جرّب تفتحه تاني بعد ما الاتصال يرجع.', 'warn') }
-    },
-    casefile: () => { shell.go('none'); openCaseFile() },
+    quit: () => queue(runtime => runtime.quit()),
+    atlas: () => { void showAtlas() },
+    memoryCampaign: () => queue(runtime => runtime.memoryCampaign()),
+    casefile: () => queue(runtime => runtime.casefile()),
     settings: patch => {
+      // Persist and repaint before any lazy import. Settings pages deliberately update in place,
+      // so waiting on runtime.settings() would discard the focused control during cold startup.
       settings.update(patch)
-      applySettings(settings.data)
-      if ('crashReportsEnabled' in patch) crash.setEnabled(settings.data.crashReportsEnabled)
-      if ('hintEndpoint' in patch) hints.setRemote(settings.data.hintEndpoint ? new RemoteChatProvider(settings.data.hintEndpoint) : undefined)
+      applyColdSettings()
+      if (runtimeHandle) runtimeHandle.settings(patch)
     },
-    replayTutorial: () => {
-      if (!session) {
-        const saved = profiles.active
-        if (saved) {
-          saved.progress.tutorial.completed = false
-          profiles.save(saved.progress)
-        }
-        return
-      }
-      session.progress.tutorial.completed = false
-      session.save()
-      if (session.caseId === 'case01' && active) {
-        paused = false
-        shell.go('none')
-        tutorial.start(session)
-      }
-    },
-    startWorld: () => {
-      if (session?.caseId === 'case01' && !session.state.evidence.has('e_thread_door')) {
-        currentPlace = 'mahmoud_house'
-        const place = PLACES[currentPlace]
-        session.setPosition(place.district, place.pos.x, place.pos.z, 0)
-        session.save()
-      }
-      startWorld()
-    },
-    nextCase: () => startNextCase(),
-    replayCase: () => startCaseReplay(),
-    help: () => showHelp(),
+    replayTutorial: () => queue(runtime => runtime.replayTutorial()),
+    startWorld: () => queue(runtime => runtime.startWorld()),
+    nextCase: () => queue(runtime => runtime.nextCase()),
+    replayCase: () => queue(runtime => runtime.replayCase()),
+    help: () => queue(runtime => runtime.help()),
   })
-  const locker = new LockerView()
-  ui.append(shell.el, investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, tutorial.el, locker.el)
-  letters.onChange = () => { investigation.refresh(); caseFile.refresh() }
-  applySettings(settings.data)
-
-  // ---- Boot ----------------------------------------------------------------------------------------------------
+  ui.append(shell.el)
   splash?.remove()
-  shell.setBootProgress(0.12)
-  // The title can draw while fonts, the bundled event seed, and remote refresh remain nonblocking.
-  // Profile entry still awaits runtimeReady below, so realistic gates never observe an empty DB.
-  const seedPromise = loadSeed(document.baseURI)
-  const fontsReady = document.fonts?.ready ?? Promise.resolve()
-  runtimeReady = prepareRuntime(seedPromise, fontsReady, seed => {
-    events.init(seed)
-    void events.refresh()
-    shell.setBootProgress(1)
+  onBackButton(() => {
+    if (atlas.open) {
+      document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', { cancelable: true }))
+      return true
+    }
+    if (runtimeHandle?.back()) return true
+    if (shell.screen !== 'title' && shell.screen !== 'boot') return shell.key(new KeyboardEvent('keydown', { code: 'Escape' }))
+    return false
   })
+  shell.setBootProgress(0.12)
   const startTitleMusic = (event: Event) => {
     audio.unlock()
-    if (atlasOpen || shell.screen !== 'title' || active || saveDataEnabled() || !shouldStartTitleMusicForGesture(event.target)) return
-    audio.playMusic(MUSIC.title, { loop: true })
+    if (atlas.open || shell.screen !== 'title' || saveDataEnabled() || !shouldStartTitleMusicForGesture(event.target)) return
+    audio.playMusic(TITLE_MUSIC, { loop: true })
     window.removeEventListener('pointerdown', startTitleMusic)
     window.removeEventListener('keydown', startTitleMusic)
   }
   window.addEventListener('pointerdown', startTitleMusic)
   window.addEventListener('keydown', startTitleMusic)
   if (auto !== 'story' && auto !== 'realistic') shell.go('title')
-
-  // ---- Flow ----------------------------------------------------------------------------------------------------
-  const deps = () => ({ events, profiles, hints, now, onSave: (status: 'saved' | 'error') => {
-    if (storage instanceof LocalStorageAdapter && storage.isDegraded) saveChip.flash('degraded')
-    else saveChip.flash(status)
-  } })
-
-  function syncStoryTitleResume(force = false): void {
-    const current = session
-    if (!current || (!force && !storyHasStarted(current.progress))) return
-    const summary = buildReturnSummary(current)
-    const place = PLACES[currentPlace]
-    if (!place) return
-    saveStoryTitleResume({
-      profileId: current.profile.id, playerName: current.profile.avatar.name,
-      caseId: current.caseId, caseTitle: summary.caseTitle,
-      locationId: currentPlace, locationLabel: place.name,
-      ...(summary.discoveries[0] ? { lastDiscovery: summary.discoveries[0] } : {}),
-      ...(summary.next ? { goal: summary.next } : {}), started: true,
-    })
-  }
-
-  /** Backfill the optional title sidecar for old profiles without rewriting their saves. */
-  function hydrateTitleResume(): void {
-    const existing = readTitleResume()
-    if (existing?.source === 'atlas') return
-    if (existing?.source === 'story' && profiles.list().some(item => item.id === existing.profileId)) return
-    const candidates = profiles.list().sort((a, b) => b.updatedAt - a.updatedAt)
-    for (const candidate of candidates) {
-      const profile = profiles.get(candidate.id)
-      if (!profile || !storyHasStarted(profile.progress)) continue
-      const restored = new Session(profile, deps())
-      const placeId = nearestPlace(restored.progress.position.zone, restored.progress.position.x, restored.progress.position.z)
-      const place = PLACES[placeId]
-      const summary = buildReturnSummary(restored)
-      saveStoryTitleResume({
-        profileId: profile.id, playerName: profile.avatar.name,
-        caseId: restored.caseId, caseTitle: summary.caseTitle,
-        locationId: placeId, locationLabel: place.name,
-        ...(summary.discoveries[0] ? { lastDiscovery: summary.discoveries[0] } : {}),
-        ...(summary.next ? { goal: summary.next } : {}), started: true,
-      }, profile.updatedAt)
-      break
-    }
-  }
-
-  async function beginProfile(profile: Profile | undefined, intro: 'auto' | 'force' | 'skip' = 'auto'): Promise<void> {
-    // Keep the original gesture activation even when seed/font work is still settling.
-    if (profile) audio.unlock()
-    await runtimeReady
-    if (!profile) return
-    audio.unlock()
-    shell.go('none')
-    unsubscribeCase?.()
-    session = new Session(profile, deps())
-    if (intro === 'skip' || new URLSearchParams(location.search).get('tutorial') === '0') {
-      session.progress.tutorial.completed = true
-      session.save()
-    }
-    currentPlace = nearestPlace(session.progress.position.zone, session.progress.position.x, session.progress.position.z)
-    unsubscribeCase = session.onCase(handleCaseEvents)
-    audio.startAmbience()
-    audio.setArea(currentPlace)
-    const titleResume = readTitleResume()
-    const titleStarted = titleResume?.source === 'story' && titleResume.profileId === session.profile.id
-    const fresh = intro === 'force' || (intro === 'auto' && !storyHasStarted(session.progress) && !titleStarted)
-    if (fresh) shell.showIntro(session)
-    else if (session.state.flags.has('case_solved')) {
-      active = false
-      audio.stopAmbience()
-      shell.showEnding(session)
-    } else {
-      syncStoryTitleResume()
-      startWorld()
-    }
-  }
-
-  function startWorld(): void {
-    if (!session) return
-    shell.go('none')
-    paused = false
-    active = true
-    syncStoryTitleResume(true)
-    investigation.show(session, currentPlace)
-    if (session.state.flags.has(`ch_seen_${story.current(session).id}`)) arrival.show(PLACES[currentPlace], formatClock(session.clock.hour))
-    hud.show(true)
-    audio.playMusic(musicFor(currentPlace), { loop: true })
-    audio.setArea(currentPlace)
-    audio.setScene(PLACES[currentPlace].district, 0.4, 0.2)
-    const atOpeningDoor = session.caseId === 'case01' && currentPlace === 'mahmoud_house' && !session.state.flags.has('zeinab_talked')
-    if (!maybeRecap() && !atOpeningDoor && !settings.data.helpSeen) window.setTimeout(() => showHelp(), 900)
-    loopRef?.resetAccumulator()
-    window.setTimeout(storyCheck, 700)
-    if (session.caseId === 'case01' && new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
-  }
-
-  function startNextCase(): void {
-    if (!session) return
-    const next = session.nextCaseId()
-    if (!next || !session.startCase(next)) return
-    window.clearTimeout(endingTimer)
-    tutorial.stop()
-    const first = session.caseFile.hotspots[0]?.place ?? 'zeinab_home'
-    currentPlace = first
-    const place = PLACES[first]
-    session.setPosition(place.district, place.pos.x, place.pos.z, 0)
-    session.save()
-    syncStoryTitleResume()
-    unsubscribeCase?.()
-    unsubscribeCase = session.onCase(handleCaseEvents)
-    shell.showIntro(session)
-  }
-
-  function startCaseReplay(): void {
-    if (!session || !session.startReplay()) return
-    window.clearTimeout(endingTimer)
-    tutorial.stop()
-    recapShown = false
-    const first = session.caseFile.hotspots[0]?.place ?? 'zeinab_home'
-    currentPlace = first
-    const place = PLACES[first]
-    session.setPosition(place.district, place.pos.x, place.pos.z, 0)
-    session.save()
-    syncStoryTitleResume()
-    shell.showIntro(session)
-  }
-
-  /** Chapter banner + journal notice; waits while a dialogue, file or pause screen is open. */
-  function storyCheck(): void {
-    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
-    if (story.checkChapter(session)) {
-      window.setTimeout(storyCheck, 6800)
-      return
-    }
-    const choices = story.collectChoices(session)
-    if (choices.length) {
-      const choice = choices[choices.length - 1]
-      audio.play('ui')
-      hud.toast(`اخترت: ${choice.title} · ${PATHS[choice.path].short} ‎+${choice.points}`, 'info')
-    }
-    const done = story.collectQuests(session)
-    if (done.length) {
-      audio.play('solved')
-      hud.toast(`اكتملت حكاية جانبية: ${done[done.length - 1].title}`, 'deduction')
-    }
-    const mail = letters.collect(session, currentPlace)
-    if (mail.length) {
-      letters.announce(session, mail[mail.length - 1], mail.length - 1)
-      investigation.refresh()
-    }
-    const pages = story.collectJournal(session)
-    if (pages.length) {
-      audio.play('paper')
-      hud.toast(`صفحة جديدة في يومياتك: ${pages[pages.length - 1].title}`, 'info')
-    }
-    if (done.length || pages.length || choices.length) investigation.refresh()
-  }
-
-  /** "Last time" card when the player comes back to a save that already has progress. */
-  function maybeRecap(): boolean {
-    if (!session || recapShown) return false
-    const s = session
-    if (s.state.flags.has('case_solved')) return false
-    const metSomeone = s.knownCharacters().some(person => s.state.flags.has(`met_${person.id}`))
-    if (s.state.evidence.size === 0 && s.state.deductions.size === 0 && !metSomeone) return false
-    recapShown = true
-    recap.show(buildReturnSummary(s), () => window.setTimeout(storyCheck, 300))
-    return true
-  }
-
-  function showHelp(): void {
-    if (!session || !active) return
-    settings.update({ helpSeen: true })
-    help.show()
-  }
-
-  function persistPlace(id: PlaceId): void {
-    if (!session) return
-    const place = PLACES[id]
-    const before = PLACES[currentPlace]?.district
-    if (place.id !== currentPlace) audio.stopVoice()
-    if (place.id !== currentPlace) arrival.show(place, formatClock(session.clock.hour))
-    audio.setArea(place.id)
-    audio.setScene(place.district, 0.4, 0.2)
-    investigation.updateWorldTime()
-    window.setTimeout(storyCheck, 1200)
-    currentPlace = id
-    session.setPosition(place.district, place.pos.x, place.pos.z, 0)
-    session.save()
-    syncStoryTitleResume()
-    if (before !== place.district) audio.playMusic(musicFor(id), { loop: true })
-    if (before !== place.district) tutorial.action('travel')
-    hud.hideNarration()
-    if (id === 'zeinab_home' && session.caseId === 'case01' && !session.state.flags.has('zeinab_talked') &&
-      new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
-  }
-
-  function openCaseFile(): void {
-    if (!session || !active) return
-    if (paused) {
-      paused = false
-      shell.go('none')
-      loopRef?.resetAccumulator()
-    }
-    letters.hideNotice()
-    caseFile.show(session)
-    tutorial.action('casefile')
-  }
-
-  function pause(): void {
-    if (!active || paused) return
-    paused = true
-    hud.show(false)
-    letters.hideNotice()
-    story.hide()
-    shell.go('pause')
-    audio.play('ui')
-    // Save on the way out and hold every sound: the bed, the music element and any voice.
-    session?.save()
-    syncStoryTitleResume()
-    speech.stop()
-    audio.pauseAll()
-  }
-
-  function resume(): void {
-    if (shell.screen === 'ending') {
-      startWorld()
-      return
-    }
-    if (!paused) return
-    paused = false
-    shell.go('none')
-    hud.show(true)
-    audio.resumeAll()
-    loopRef?.resetAccumulator()
-    investigation.refresh()
-    window.setTimeout(storyCheck, 300)
-  }
-
-  function quit(): void {
-    window.clearTimeout(endingTimer)
-    tutorial.stop()
-    if (dialogue.open) dialogue.close()
-    caseFile.el.hidden = true
-    story.hide()
-    letters.hide()
-    arrival.hide()
-    lens.hide()
-    recap.hide()
-    recapShown = false
-    session?.save()
-    syncStoryTitleResume()
-    unsubscribeCase?.()
-    unsubscribeCase = undefined
-    audio.stopAmbience()
-    audio.playMusic(MUSIC.title, { loop: true })
-    hud.show(false)
-    investigation.hide()
-    active = false
-    paused = false
-    session = undefined
-    shell.el.onclick = null
-    shell.go('title')
-  }
-
-  function scheduleEnding(): void {
-    window.clearTimeout(endingTimer)
-    endingTimer = window.setTimeout(() => {
-      if (!session) return
-      checkAchievements()
-      tutorial.stop()
-      audio.play('solved')
-      audio.playMusic(MUSIC.title, { loop: true })
-      active = false
-      paused = false
-      caseFile.el.hidden = true
-      story.hide()
-      hud.show(false)
-      investigation.hide()
-      syncStoryTitleResume()
-      shell.showEnding(session)
-    }, 900)
-  }
-
-  function handleCaseEvents(changes: CaseEvent[]): void {
-    for (const change of changes) {
-      if (change.type === 'evidence') {
-        session?.recordCaseLog('evidence', change.evidence.id, currentPlace, false)
-        audio.play('found')
-        haptic('medium')
-        buzz(30)
-        if (change.evidence.id !== 'e_thread_door' || session?.state.flags.has('zeinab_talked')) {
-          hud.toast(`دليل جديد: ${change.evidence.title}`, 'evidence')
-          fx.evidence(change.evidence.title, EVIDENCE_ART[change.evidence.id])
-        }
-      } else if (change.type === 'evidence-gated') {
-        hud.toast(change.reason ?? 'الدليل ده لسه ماظهرش… ارجع في وقت تاني.', 'warn')
-      } else if (change.type === 'deduction') {
-        session?.recordCaseLog('deduction', change.id, currentPlace, false)
-        audio.play('deduction')
-        haptic('success')
-        hud.toast('ربطت خيطاً جديداً!', 'deduction')
-        fx.thread()
-        tutorial.action('thread')
-      }
-    }
-    caseFile.refresh()
-    investigation.refresh()
-    checkAchievements()
-    syncStoryTitleResume()
-    if (changes.some(change => change.type === 'flag' && change.id === 'case_solved')) scheduleEnding()
-    else window.setTimeout(storyCheck, 900)
-  }
-
-  function handleHotspot(hotspot: Hotspot, code?: string): void {
-    if (!session || !active || paused || !session.engine.hotspotAvailable(hotspot)) return
-    const lockCode = hotspot.lockCode
-    if (lockCode && code !== lockCode) {
-      const currentSession = session
-      locker.show(lockCode, () => {
-        if (session === currentSession && currentPlace === hotspot.place) handleHotspot(hotspot, lockCode)
-      })
-      return
-    }
-    audio.play('ui')
-    if (hotspot.kind === 'inspect') tutorial.action('inspect')
-    else if (hotspot.kind === 'photo') tutorial.action('photo')
-    const openingThread = hotspot.id === 'hs_door_thread' && !session.state.flags.has('zeinab_talked')
-    if (hotspot.text && !openingThread) hud.narrate(session.fill(hotspot.text))
-    const voice = voicePath(session.caseId, hotspot.id, 0)
-    if (voice) audio.playVoice(voice)
-    if (hotspot.kind === 'travel' && hotspot.to) {
-      session.useHotspot(hotspot)
-      const to = hotspot.to
-      travel.play(PLACES[currentPlace], PLACES[to], formatClock(session.clock.hour), () => investigation.setPlace(to))
-      return
-    }
-    if (hotspot.kind === 'photo') {
-      fx.shutter()
-      const changes = session.useHotspot(hotspot)
-      if (changes.some(change => change.type === 'evidence')) {
-        session.progress.stats.photos++
-        session.save()
-        audio.play('shutter')
-      }
-      investigation.refresh()
-      return
-    }
-    session.useHotspot(hotspot, code)
-    investigation.refresh()
-  }
-
-  function beginDialogue(id: CharacterId): void {
-    if (!session || !active || paused) return
-    const person = CHARACTER_LIST.find(c => c.id === id)
-    if (!person) return
-    const dlg = session.talk(id)
-    if (!dlg) {
-      audio.play('error')
-      hud.toast(session.dialogueUnavailableReason(id) ?? `${person.name} مش عاوز يتكلم دلوقتي.`, 'info')
-      return
-    }
-    session.recordCaseLog('dialogue', id, currentPlace, false)
-    session.save()
-    hud.hideNarration()
-    const s = session
-    dialogue.start(dlg, person, s.profile.avatar.name,
-      () => {
-        tutorial.action('talk')
-        session?.save()
-    investigation.refresh()
-    checkAchievements()
-    syncStoryTitleResume()
-    window.setTimeout(storyCheck, 400)
-      },
-      () => session?.flushDialogue(dlg),
-      {
-        caseId: s.caseId,
-        backdrop: investigation.sceneImage,
-        avatar: s.profile.avatar,
-        dialogueSpeed: () => settings.data.dialogueSpeed,
-        evidence: eid => { const e = s.caseFile.evidence.find(x => x.id === eid); return e && { title: e.title, kind: e.kind } },
-        onConfront: lie => haptic(lie ? 'warning' : 'medium'),
-      },
-    )
-  }
-
-  async function askHint(): Promise<void> {
-    if (!session || !active || paused) return
-    const cost = session.nextHintCost()
-    const result = await session.hint()
-    if (isSuccessfulHintResult(result)) tutorial.action('hint')
-    if (!result) hud.toast('القضية اتقفلت، مفيش تلميحات.', 'info')
-    else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
-    else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
-    session.save()
-    syncStoryTitleResume()
-    checkAchievements()
-  }
-
-  function checkAchievements(): void {
-    if (!session) return
-    const current = session
-    const file = current.caseFile
-    const characters = CHARACTER_LIST.filter(c => current.inCase(c))
-    const solvedCaseIds = Object.entries(current.progress.cases ?? {})
-      .filter(([, snapshot]) => snapshot.flags.includes('case_solved'))
-      .map(([id]) => id)
-    if (current.state.flags.has('case_solved') && !solvedCaseIds.includes(current.caseId)) solvedCaseIds.push(current.caseId)
-    const secretsTotal = characters.filter(c => c.secret).length
-    const secretsUnlocked = characters.filter(c => c.secret && current.state.flags.has(c.secret.unlock)).length
-    const pastTotal = characters.reduce((sum, c) => sum + c.past.length, 0)
-    const pastUnlocked = characters.reduce((sum, c) => sum + c.past.filter(p => !p.unlock || current.state.flags.has(p.unlock)).length, 0)
-    const context = achievementContext({
-      caseId: current.caseId,
-      mode: current.mode,
-      evidenceFound: current.state.evidence.size,
-      evidenceTotal: file.evidence.length,
-      photoEvidenceFound: file.evidence.filter(e => e.kind === 'photo' && current.state.evidence.has(e.id)).length,
-      photoEvidenceTotal: file.evidence.filter(e => e.kind === 'photo').length,
-      deductionsFound: current.state.deductions.size,
-      deductionsTotal: file.deductions.length,
-      talkedTo: characters.filter(c => current.state.flags.has(`met_${c.id}`)).length,
-      charactersTotal: characters.length,
-      correctConfrontations: [...session.state.flags].filter(id => /_confronted$/.test(id)).length,
-      secretsUnlocked, secretsTotal, pastUnlocked, pastTotal,
-      storyMinutes: current.clock.elapsedStoryMinutes,
-      solvedCaseIds,
-      flags: current.state.flags,
-      stats: current.progress.stats,
-      solved: current.state.flags.has('case_solved'),
-      grade: current.state.flags.has('case_solved') ? current.gradeReport().grade : undefined,
-    })
-    const unlocked = evaluateAchievements(context, current.progress.achievements)
-    if (!unlocked.length) return
-    current.progress.achievements = [...new Set([...current.progress.achievements, ...unlocked.map(a => a.id)])]
-    current.save()
-    unlocked.forEach(a => hud.toast(`إنجاز جديد: ${a.title}`, 'deduction'))
-  }
-
-  // ---- Input and timing ----------------------------------------------------------------------------------------
-  window.addEventListener('keydown', event => {
-    if (atlasOpen) return
-    if (dialogue.open) {
-      if (dialogue.key(event)) event.preventDefault()
-      return
-    }
-    if (memoryView?.open || locker.el.open || investigation.destinationOpen) return
-    const handled = travel.key(event) || recap.key(event) || lens.key(event) || help.key(event) || letters.key(event) || dialogue.key(event) || caseFile.key(event) || shell.key(event)
-    if (handled) {
-      event.preventDefault()
-      return
-    }
-    if (!active || paused) return
-    const editing = event.target instanceof HTMLElement && Boolean(event.target.closest('input, textarea, select, [contenteditable="true"]'))
-    if (editing) return
-    if (event.code === 'Escape') { event.preventDefault(); pause() }
-    else if (event.code === 'KeyF') { event.preventDefault(); openCaseFile() }
-    else if (event.code === 'KeyH') { event.preventDefault(); void askHint() }
-    else if (event.code === 'KeyM') { event.preventDefault(); investigation.setTab('map') }
-    else if (event.code === 'KeyJ') { event.preventDefault(); caseFile.show(session!, 'objectives') }
-  })
-  function holdAudioForBackground(): void {
-    if (paused) return
-    if (active) { pause(); return }
-    // Title, atlas and the other non-game screens keep music but run no ambience bed: hold the
-    // music element too, so leaving the app never leaves a track playing behind it.
-    audio.holdMusic()
-  }
-
-  function restoreAudioFromBackground(): void {
-    if (paused) return
-    if (active) { audio.resumeAll(); return }
-    audio.releaseMusic()
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) holdAudioForBackground()
-    else restoreAudioFromBackground()
-  })
-  // A Capacitor WebView can send the app to the background without a visibilitychange event.
-  onAppStateChange((isActive) => { if (isActive) restoreAudioFromBackground(); else holdAudioForBackground() })
-  // Android back button: close the innermost layer first; returning false minimises the app.
-  onBackButton(() => {
-    if (atlasOpen) { document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', {cancelable: true})); return true }
-    if (memoryView?.open) { memoryView.close(); return true }
-    if (locker.el.open) { locker.el.close(); return true }
-    if (lens.open) { lens.hide(); return true }
-    if (recap.open) return recap.key(new KeyboardEvent('keydown', { code: 'Escape' }))
-    if (dialogue.open) { dialogue.close(); return true }
-    if (!caseFile.el.hidden) { caseFile.close(); return true }
-    if (investigation.back()) return true
-    if (active && !paused) { pause(); return true }
-    if (paused) { resume(); return true }
-    if (shell.screen !== 'title' && shell.screen !== 'boot') { shell.key(new KeyboardEvent('keydown', { code: 'Escape' })); return true }
-    return false
-  })
-  window.addEventListener('pagehide', () => { session?.save(); syncStoryTitleResume() })
-
-  let clockRefresh = 0
-  const loop = new GameLoop({
-    step: dt => {
-      if (!session || !active || paused) return
-      session.tick(dt)
-      saveTimer += dt
-      if (saveTimer >= 20) {
-        saveTimer = 0
-        session.save()
-      }
-    },
-    render: (_alpha, dt) => {
-      shell.frame(dt)
-      dialogue.frame(dt)
-      if (session && active && !paused) {
-        clockRefresh += dt
-        if (clockRefresh >= 0.25) {
-          clockRefresh = 0
-          investigation.tickClock(session.clock.hour)
-        }
-      }
-    },
-  })
-  loopRef = loop
-  loop.start()
-  window.setInterval(() => { if (active && !paused) investigation.updateWorldTime() }, 8000)
-
-  // Debug/test hook: omit it from ordinary production sessions.
-  if (import.meta.env.DEV || auto === 'story' || auto === 'realistic') {
-    ;(window as unknown as { __ltt: unknown }).__ltt = {
-      get session() { return session },
-      shell, hud, caseFile, investigation, events, profiles, settings, story, letters, help, arrival, lens, travel, recap, tutorial, saveChip, storage,
-      /** QA helpers: every place id, and the characters that have a dialogue in the running case. */
-      places: PLACE_LIST.map(p => p.id),
-      cast: () => CHARACTER_LIST.filter(c => c.id !== 'yassin' && session?.inCase(c)).map(c => c.id),
-      selectPlace: (id: PlaceId) => {
-        if (PLACES[id]?.district === PLACES[investigation.currentPlace]?.district) investigation.setPlace(id)
-      },
-      useHotspot: (id: string) => {
-        const hotspot = session?.engine.activeHotspots().find(item => item.id === id && item.place === investigation.currentPlace)
-        if (hotspot) handleHotspot(hotspot)
-      },
-      talk: (id: CharacterId) => beginDialogue(id),
-      openCaseFile: () => openCaseFile(),
-      pause: () => pause(),
-      resume: () => resume(),
-    }
-  }
-
-  void runtimeReady.then(() => {
-    hydrateTitleResume()
-    if (auto === 'story' || auto === 'realistic') {
-      void beginProfile(profiles.create({ kind: 'yassin' }, auto), 'skip')
-    } else if (shell.screen === 'title') {
-      // Repaint once after legacy resume hydration; ordinary sidecars need no extra work.
-      shell.go('title')
-    }
-  })
+  if (auto === 'story' || auto === 'realistic') await ensureRuntime()
 }
 
-boot().catch(err => {
-  console.error(err)
-  const el = document.getElementById('ui')
-  if (el) {
-    el.replaceChildren()
-    const d = document.createElement('div')
-    d.className = 'fatal'
-    d.textContent = `تعذّر تشغيل اللعبة: ${String((err as Error)?.message ?? err)}`
-    el.append(d)
-  }
-})
+boot().catch(renderFatal)

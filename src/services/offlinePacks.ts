@@ -31,9 +31,10 @@ type AssetOptions = {
 
 function runtimeAssetsFromDocument(): string[] {
   if (typeof document === 'undefined') return []
-  return [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[rel="stylesheet"],link[rel="modulepreload"]')]
+  const visible = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[rel="stylesheet"],link[rel="modulepreload"]')]
     .map(node => node instanceof HTMLScriptElement ? node.src : node.href)
-    .filter(Boolean)
+  const deferred = [...document.querySelectorAll<HTMLMetaElement>('meta[name="ltt-offline-runtime"]')].map(node => node.content)
+  return [...visible, ...deferred].filter(Boolean)
 }
 
 function compactMusicChoice(): { compact: boolean; opus: boolean } {
