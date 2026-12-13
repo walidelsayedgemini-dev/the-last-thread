@@ -41,6 +41,8 @@ export type ShellActions = {
   casefile(): void
   /** Open the persistent trace notebook/atlas when the host wires it. */
   atlas?: () => void
+  /** Additive expedition with individual investigator records. */
+  expedition?: () => void
   settings(patch: Partial<Settings>): void
   /** Finish the intro and enter the world. */
   startWorld(): void
@@ -139,6 +141,7 @@ export class Shell {
 
   private logo(): HTMLElement {
     return h('div', { class: 'logo' },
+      h('img', { class: 'brand-mark', src: new URL('brand/last-thread-mark.webp', document.baseURI).href, width: 72, height: 72, alt: '', decoding: 'async' }),
       h('small', null, 'لعبة تحقيق • أبيس والإسكندرية'),
       h('h1', null, 'الخيط ', h('span', null, 'الأخير')),
       this.threadArt())
@@ -210,6 +213,7 @@ export class Shell {
       h('h3', null, 'ملفات وأرشيف'),
       h('div', { class: 'title-secondary-grid' },
         has && action('ملفات الحفظ', 'اختار ملفاً أو استورد نسخة احتياطية', '٠٣', false, () => this.go('profiles', 'title'), 'profiles'),
+        this.act.expedition && action('خيوط الإسكندرية', 'توسعة جديدة · بروفايلك وسجل إنجازك', '⌕', false, () => this.act.expedition?.(), 'expedition'),
         this.act.atlas && h('button', {
           class: 'title-season-card', type: 'button', 'data-entry-action': 'atlas',
           onclick: () => this.act.atlas?.(), 'aria-label': 'افتح موسم الساقية في دفتر الأثر',

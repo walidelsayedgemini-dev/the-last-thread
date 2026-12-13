@@ -241,6 +241,10 @@ async function boot(): Promise<void> {
     },
     quit: () => queue(runtime => runtime.quit()),
     atlas: () => { void showAtlas() },
+    expedition: () => {
+      if (document.querySelector('[data-expedition-root]')) return
+      void import('./expansion/view').then(({ openExpedition }) => openExpedition({ profiles, exit: () => shell.go('title') })).catch(fatal)
+    },
     memoryCampaign: () => queue(runtime => runtime.memoryCampaign()),
     casefile: () => queue(runtime => runtime.casefile()),
     settings: patch => {
@@ -259,6 +263,11 @@ async function boot(): Promise<void> {
   ui.append(shell.el)
   splash?.remove()
   onBackButton(() => {
+    const expedition = document.querySelector('[data-expedition-root]')
+    if (expedition) {
+      expedition.dispatchEvent(new Event('cancel', { cancelable: true }))
+      return true
+    }
     if (atlas.open) {
       document.querySelector('[data-atlas-root]')?.dispatchEvent(new Event('cancel', { cancelable: true }))
       return true

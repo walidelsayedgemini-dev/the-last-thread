@@ -44,6 +44,9 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Classroom server protocol and isolation
+        run: npm --prefix server/classroom ci && npm --prefix server/classroom test
+
       - name: Mobile accessibility and case-file audit
         run: SHOTS_DIR=artifacts/ui-audit pnpm test:ui
 
@@ -60,6 +63,12 @@ jobs:
 
       - name: Store screenshot QA
         run: OUT=artifacts/store BASE=http://127.0.0.1:4173/ pnpm store:shots
+
+      - name: Alexandria expedition mobile and profile regression
+        run: BASE=http://127.0.0.1:4173/ node scripts/expansion-smoke.mjs
+
+      - name: Classroom two-isolated-browser integration (local only)
+        run: BASE=http://127.0.0.1:4173/ node scripts/expansion-room-smoke.mjs
 
       - name: QA tour
         run: mkdir -p artifacts/qa && BASE=http://127.0.0.1:4173/ node scripts/qa-tour.mjs artifacts/qa
