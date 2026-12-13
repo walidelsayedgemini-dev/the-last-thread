@@ -224,48 +224,6 @@
   }
 }
 
-/* ============================================================================
-   UI/UX Pro Max Alignment: non-overlapping overlays, RTL card reflow, targets
-   ============================================================================ */
-.page.title .title-location,
-.page.title .title-secondary h3,
-.page.title footer {
-  color: #bcb2a3;
-}
-
-.page.title .title-secondary-grid {
-  align-items: stretch;
-}
-
-/* Give the illustrated Atlas entry full horizontal room so RTL text never squeezes beside its thumb. */
-.page.title .title-season-card {
-  grid-column: 1 / -1;
-  order: -1;
-  min-height: 78px;
-  grid-template-columns: minmax(0, 1fr) 74px 20px;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 13px;
-}
-
-.page.title .title-season-copy {
-  gap: 2px;
-}
-
-.page.title .title-season-copy span {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  line-height: 1.5;
-}
-
-@media (min-width: 761px) {
-  .page.title .title-secondary-grid:not(:has([data-entry-action='profiles'])) > .title-action:last-child {
-    grid-column: 1 / -1;
-    min-height: 52px;
-  }
-}
-
 /* Center ceremonial chapter intros so they stay clear of both the top objective strip and mobile nav dock. */
 #ui > .chapter-banner {
   place-items: center;

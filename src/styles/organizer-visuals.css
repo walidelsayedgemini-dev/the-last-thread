@@ -1,37 +1,7 @@
-/* Readability: bigger base size, brighter secondary text and an optional plain heading font. */
-html { font-size: 16px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-html[data-text-size='large'] { font-size: 20px; }
-html[data-text-size='xlarge'] { font-size: 22px; }
-:root { --muted: #b3c0c3; }
-body { text-rendering: optimizeLegibility; font-kerning: normal; }
-body.clear-font { --display: var(--font); }
-body.clear-font :is(h2, h3, h4, .cf-title b, .dlg-name, .chapter-title, .journal-cover b, .board-stat b, .deduction-head b) { font-weight: 800; letter-spacing: 0; }
-/* Keep the decorative Kufi face on the brand mark only. */
-body.clear-font :is(.logo, .page.title .logo) { --display: 'Reem Kufi', 'Cairo', sans-serif; }
-body.clear-font .stamp, body.clear-font .cf-stamp { font-family: 'Reem Kufi', 'Cairo', sans-serif; }
 .dlg-text { font-size: 1.22rem; line-height: 2; }
 #ui > .casefile :is(.ev-sum, .ev-detail, .person-body p, .deduction-card > p, .quest-summary) { line-height: 1.95; }
 #ui > .casefile .cf-tab { font-size: .98rem; min-height: 44px; }
 .cf-tabs { scrollbar-width: thin; }
-/* Settings controls */
-.set.size-set { display: grid; gap: 8px; grid-column: 1 / -1; }
-.size-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.size-opt {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 16px;
-  border: 1px solid var(--line);
-  background: var(--paper-2);
-  color: var(--bone);
-}
-.size-opt b { font-family: var(--font); }
-.size-opt[data-size='normal'] b { font-size: 1rem; }
-.size-opt[data-size='large'] b { font-size: 1.3rem; }
-.size-opt[data-size='xlarge'] b { font-size: 1.6rem; }
-.size-opt.on { border-color: var(--red-hot); background: linear-gradient(110deg, #2a1217, var(--paper-2)); }
-
 /* Side quests */
 #ui > .casefile .quest-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 12px; border-top: 1px dashed #c9aa7844; }
 #ui > .casefile .quest-head h3 { margin: 0; font-family: var(--display); color: var(--gold); font-size: 1.25rem; }

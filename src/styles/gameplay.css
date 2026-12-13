@@ -1,0 +1,21 @@
+/* Runtime-only visual boundary. Keep this import order aligned with the former main entry. */
+@import './main-game.css';
+@import './investigation.css';
+@import './dialogue.css';
+@import './overhaul.css';
+@import './asset-art.css';
+@import './asset-art-dialogue.css';
+@import './scene-atmosphere.css';
+@import './evidence-visuals.css';
+@import './board-visuals.css';
+@import './story-visuals.css';
+@import './organizer-visuals.css';
+@import './world-visuals.css';
+@import './polish-visuals.css';
+@import './juice-visuals.css';
+@import './clue-details.css';
+@import './ux-states.css';
+@import './finishing-pass.css';
+@import './dialogue-accessible.css';
+@import './drawer-accessible.css';
+@import './file-accessible.css';

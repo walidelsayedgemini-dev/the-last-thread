@@ -34,6 +34,7 @@ import { isSuccessfulHintResult, Tutorial } from '../ui/tutorial'
 import { loadSeed, prepareRuntime } from '../runtime/startup'
 import type { Audio } from '../engine/audio'
 import { rootFontSize, type Settings, type SettingsStore } from '../engine/save'
+import '../styles/gameplay.css'
 
 export type RuntimeEntry = {
   ui: HTMLElement

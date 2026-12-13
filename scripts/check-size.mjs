@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib'
 
 const MB = 1024 * 1024
 const KB = 1024
-const ENTRY_BUDGET = 190 * KB
+const ENTRY_BUDGET = 110 * KB
 const BUDGET = { js: 2.0 * MB, css: 96 * KB, fonts: 2.2 * MB, images: 24 * MB, audio: 10 * MB }
 const walk = dir => readdirSync(dir).flatMap(name => {
   const p = join(dir, name)
