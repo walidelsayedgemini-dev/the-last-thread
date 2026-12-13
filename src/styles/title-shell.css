@@ -73,3 +73,7 @@
     display: none;
   }
 }
+
+/* New red-thread evidence mark; title remains real Arabic text. */
+.logo .brand-mark{display:block;width:72px;height:72px;object-fit:contain;border-radius:16px;margin-block-end:10px}
+@media(max-width:760px){.logo .brand-mark{width:56px;height:56px;margin-block-end:6px}}

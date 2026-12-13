@@ -1,7 +1,7 @@
 /**
  * User / profile management service.
  *
- * Phase 1 is offline: up to three local save slots, each holding the player's avatar choice and a
+ * Phase 1 is offline: up to thirty-six local save slots, each holding the player's avatar choice and a
  * versioned progress record. The service talks only to a {@link StorageAdapter}, so the cloud-sync
  * phase can replace the adapter (or wrap this service) without touching gameplay code.
  *
@@ -11,10 +11,12 @@
 import type { GameMode } from '../data/types'
 import type { DeductionId, EvidenceId, PlaceId } from '../data/types'
 import type { CaseLogEntry, CaseSnapshot } from '../core/caseState'
+import { normalizeExpedition } from '../expansion/progress'
+import type { ExpeditionProgress } from '../expansion/types'
 import type { StorageAdapter } from './storage'
 
-export const MAX_PROFILES = 3
-export const PROGRESS_VERSION = 10
+export const MAX_PROFILES = 36
+export const PROGRESS_VERSION = 11
 const INDEX_KEY = 'ltt.profiles.index'
 const profileKey = (id: string) => `ltt.profile.${id}`
 
@@ -78,6 +80,8 @@ export type Progress = {
   mailbox: MailboxProgress
   /** The in-story onboarding is shown once per profile, not once per browser. */
   tutorial: { completed: boolean }
+  /** Additive Alexandria expedition progress; classic story saves may omit it. */
+  expedition?: ExpeditionProgress
 }
 
 export type Profile = {
@@ -178,6 +182,9 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
     penaltyMs: Math.max(0, Number(rawMainRun.penaltyMs) || 0),
     position: { ...base.position, ...(rawMainRun.position ?? {}) },
   } : undefined
+  const expedition = Object.prototype.hasOwnProperty.call(out, 'expedition')
+    ? normalizeExpedition(out.expedition)
+    : undefined
   return {
     ...base, ...(out as Partial<Progress>), v: PROGRESS_VERSION,
     penaltyMs: Number.isFinite(penalty) ? Math.min(7 * 86_400_000, Math.max(0, penalty)) : 0,
@@ -187,6 +194,7 @@ export function migrate(raw: unknown, mode: GameMode = 'story'): Progress {
     stats: caseStats[caseId], caseStats,
     achievements: strings(out.achievements), mailbox,
     tutorial: { completed: Boolean((out.tutorial as { completed?: unknown } | undefined)?.completed) },
+    ...(expedition ? { expedition } : {}),
   }
 }
 
@@ -317,11 +325,30 @@ export class ProfileService {
     return [...new Set(this.readIndex().flatMap(id => this.get(id)?.progress.achievements ?? []))]
   }
 
-  /** Persist progress for the active profile. */
+  /** Persist classic progress without allowing an old snapshot to erase newer expedition data. */
   save(progress: Progress): void {
-    const p = this.active
+    const p = this.activeId ? this.get(this.activeId) : undefined
     if (!p) return
-    this.storage.set(profileKey(p.id), JSON.stringify({ ...p, updatedAt: this.now(), progress: { ...progress, v: PROGRESS_VERSION } }))
+    const expedition = p.progress.expedition ?? progress.expedition
+    this.storage.set(profileKey(p.id), JSON.stringify({
+      ...p,
+      updatedAt: this.now(),
+      progress: { ...progress, v: PROGRESS_VERSION, ...(expedition ? { expedition: normalizeExpedition(expedition) } : {}) },
+    }))
+  }
+
+  /** Persist only expansion progress for a named profile; false means the profile no longer exists. */
+  saveExpedition(profileId: string, progress: ExpeditionProgress): boolean {
+    const p = this.get(profileId)
+    if (!p) return false
+    const updatedAt = this.now()
+    const expedition = { ...normalizeExpedition(progress), updatedAt }
+    this.storage.set(profileKey(profileId), JSON.stringify({
+      ...p,
+      updatedAt,
+      progress: { ...p.progress, v: PROGRESS_VERSION, expedition },
+    }))
+    return true
   }
 
   delete(id: string): void {
