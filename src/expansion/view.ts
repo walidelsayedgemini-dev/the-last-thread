@@ -4,6 +4,9 @@ import { badges, ExpeditionRun, normalizeExpedition } from './progress'
 import { episodeManifest, loadEpisode } from './content'
 import type { ExpeditionArc, ExpeditionEpisode, ExpeditionPlace, ExpeditionProgress } from './types'
 import { mountRoomView, type RoomViewHandle } from './roomView'
+import { earnedLetter, loadDossier, nextChapter, priorChapter, recoverThread, type ThreadDossier } from './threadData'
+import { renderThreadDesk } from './threadDesk'
+import { followLabels, followLetter, type FollowMethod } from './threadFollow'
 
 const COVERS = import.meta.glob<string>('./art/exp*.webp', { eager: true, query: '?url', import: 'default' })
 
@@ -13,7 +16,7 @@ const FILTERS = [
   ['all', 'الكل'], ['remaining', 'المتبقي'], ['solved', 'محلول'], ['skipped', 'متجاوز'],
 ] as const
 type PlaceFilter = typeof FILTERS[number][0]
-type ExpeditionPage = 'overview' | 'place' | 'finale'
+type ExpeditionPage = 'overview' | 'place' | 'finale' | 'board'
 
 function sceneUrl(place: ExpeditionPlace): string {
   const district = `${place.district} ${place.name}`
@@ -63,6 +66,9 @@ class ExpeditionDialog {
   private readonly root: HTMLElement
   private selectedProfileId = ''
   private episode: ExpeditionEpisode | null = null
+  private dossier: ThreadDossier | null = null
+  private mailSource: ThreadDossier | null = null
+  private mailLoadFailed = false
   private episodeRequest = 0
   private run: ExpeditionRun | null = null
   private page: ExpeditionPage = 'overview'
@@ -124,7 +130,10 @@ class ExpeditionDialog {
   }
 
   private focusHeading(): void {
-    requestAnimationFrame(() => this.dialog.querySelector<HTMLElement>('[data-expedition-heading]')?.focus({ preventScroll: true }))
+    requestAnimationFrame(() => {
+      const heading = this.dialog.querySelector<HTMLElement>('.exp-place-copy h2') ?? this.dialog.querySelector<HTMLElement>('[data-expedition-heading]')
+      if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }) }
+    })
   }
 
   private currentProfile(): Profile | undefined {
@@ -132,6 +141,7 @@ class ExpeditionDialog {
   }
 
   private renderProfiles(): void {
+    ++this.episodeRequest
     this.episode = null
     this.run = null
     const summaries = this.profiles.list()
@@ -263,6 +273,15 @@ class ExpeditionDialog {
     const profile = this.currentProfile()
     if (!profile) { this.renderProfiles(); return }
     const p = progressFor(profile)
+    const checkpoint = recoverThread(p)
+    const chapterName = episodeManifest.find(meta => meta.id === checkpoint?.episodeId)?.title
+    const board = checkpoint && p.threadBoards[checkpoint.episodeId]
+    const resumeText = !checkpoint ? '' : checkpoint.legacy ? 'في حفظك القديم مكان تقدر ترجع له وتكمل منه.'
+      : checkpoint.page === 'board' ? board?.linked ? 'آخر خيط رجعت له كان استنتاجك المحفوظ على لوحة الأدلة.'
+        : Object.keys(board?.picks ?? {}).length ? 'اختياراتك لسه على اللوحة. ارجع للسطر اللي اخترته وقارنه بالورقة التانية.'
+          : board?.inspected.length ? 'آخر مرة فحصت ورقة على الطاولة. كمّل مقارنة العلامات قبل ما تربط الدليلين.' : 'سيبت لوحة الأدلة مفتوحة. ابدأ بزيارة مكان إحدى الورقات.'
+      : checkpoint.evidenceTitle ? `آخر ورقة شفتها: «${checkpoint.evidenceTitle}»${checkpoint.placeName ? ` في ${checkpoint.placeName}` : ''}.`
+        : checkpoint.placeName ? `آخر مكان وقفت عنده: ${checkpoint.placeName}.` : 'ارجع للموقع المحفوظ واقرأ الورقة من مكان ما وقفت.'
     const cards = episodeManifest.map(meta => {
       const released = meta.released
       const progressCount = p.visited.filter(id => id.startsWith(`${meta.id}-`)).length
@@ -280,6 +299,7 @@ class ExpeditionDialog {
         h('div', { class: 'exp-header-actions' }, button(`المحقق: ${profile.avatar.name}`, () => this.renderProfiles(), 'exp-button exp-quiet', false, { 'data-exp-action': 'records' }), button('غرفة الطلاب', () => this.openRoom(roomRoot), 'exp-button', false, { 'data-exp-action': 'rooms' }))),
       h('main', { class: 'exp-main' },
         this.profileSummary(profile),
+        checkpoint && chapterName ? h('section', { class: 'exp-thread-callout' }, h('div', null, h('small', null, 'علامة المحقّق · على الجهاز ده'), h('h2', null, chapterName), h('p', null, resumeText)), button('كمّل آخر خيط', () => this.openEpisode(checkpoint.episodeId, true), 'exp-button exp-primary', false, { 'data-exp-action': 'resume-thread' })) : null,
         this.feedbackText ? feedback(this.feedbackText, this.feedbackKind) : null,
         h('section', { class: 'exp-panel' }, h('h2', null, 'الدفعات الخمس'), h('p', { class: 'exp-lead' }, 'كل دفعة تُحمّل عند فتحها فقط. لا توجد بيانات حلقات محمّلة مسبقاً.'), h('div', { class: 'exp-episode-grid' }, cards)),
       ), this.footer(),
@@ -297,20 +317,28 @@ class ExpeditionDialog {
     )
   }
 
-  private async openEpisode(id: string): Promise<void> {
+  private async openEpisode(id: string, resume = false, mailFocus?: 'follow' | 'decision'): Promise<void> {
     const request = ++this.episodeRequest
     const requestedProfile = this.selectedProfileId
     this.setFeedback('بنحمّل الدفعة…', 'info')
     this.renderLobby()
     try {
-      const episode = await loadEpisode(id)
+      const previous = priorChapter(id)
+      const profileBeforeLoad = this.currentProfile()
+      const shouldLoadLetter = Boolean(previous && profileBeforeLoad && progressFor(profileBeforeLoad).completed.includes(previous))
+      const [episode, dossier, mailSource] = await Promise.all([loadEpisode(id), loadDossier(id).catch(() => null), previous && shouldLoadLetter ? loadDossier(previous).catch(() => null) : Promise.resolve(null)])
       if (this.closed || request !== this.episodeRequest || requestedProfile !== this.selectedProfileId) return
       const profile = this.currentProfile()
       if (!profile) return
       this.episode = episode
+      this.dossier = dossier
+      this.mailSource = mailSource
+      this.mailLoadFailed = shouldLoadLetter && !mailSource
       this.run = new ExpeditionRun(this.profiles, profile.id)
       const progress = this.run.progress
       const arc = episode.arcs[0]
+      this.filter = 'all'
+      this.query = ''
       this.arcId = arc?.id ?? ''
       this.placeId = progress.bookmarks[id] ?? episode.places[0]?.id ?? ''
       this.page = 'overview'
@@ -319,8 +347,17 @@ class ExpeditionDialog {
       this.finaleHintTier = 0
       this.finaleCorrect = false
       this.finaleAssisted = false
+      const cursor = resume && recoverThread(progress)
+      if (cursor && cursor.episodeId === id) {
+        if (cursor.page === 'board' && dossier) { this.openBoard(); return }
+        if (cursor.page === 'place' && cursor.placeId && episode.places.some(place => place.id === cursor.placeId)) { this.openPlace(cursor.placeId); return }
+      }
       this.renderEpisode()
-    } catch (error) { this.setFeedback(error instanceof Error ? error.message : 'تعذر تحميل الدفعة.', 'error'); this.renderLobby() }
+      if (mailFocus) this.focusMail(mailFocus)
+    } catch (error) {
+      if (request !== this.episodeRequest || this.closed) return
+      this.setFeedback(error instanceof Error ? error.message : 'تعذر تحميل الدفعة.', 'error'); this.renderLobby()
+    }
   }
 
   private renderEpisode(preservePosition = false): void {
@@ -334,6 +371,15 @@ class ExpeditionDialog {
     const episode = this.episode
     const run = this.run
     if (!episode || !run) { this.renderLobby(); return }
+    if (this.page === 'board' && this.dossier) {
+      setChildren(this.root, h('div', { class: `exp-shell exp-${episode.id}` }, h('main', { class: 'exp-main' }, renderThreadDesk(episode, this.dossier, run, {
+        visit: id => this.openPlace(id), back: () => { this.page = 'overview'; this.renderEpisode(); this.focusBoardEntry() },
+        afterLink: () => this.followChoice(episode, run),
+      })), this.footer()))
+      this.dialog.scrollTop = 0
+      this.focusHeading()
+      return
+    }
     if (this.page === 'finale') { this.renderFinale(episode, run); return }
     const progress = run.progress
     const current = episode.places.find(place => place.id === this.placeId)
@@ -350,6 +396,11 @@ class ExpeditionDialog {
           this.feedbackText && this.page !== 'place' ? feedback(this.feedbackText, this.feedbackKind) : null,
           h('section', { class: 'exp-panel exp-chapter-intro' }, h('img', { class: 'exp-episode-cover', src: COVERS[`./art/${episode.id}.webp`], alt: `رسم درامي لأجواء ${episode.district}، وليس صورة مسحية`, loading: 'lazy', decoding: 'async' }), h('div', { class: 'exp-chapter-mark', 'aria-hidden': true }, episode.id.slice(-2)), h('div', null, h('h2', null, episode.title), h('p', null, episode.intro), h('p', { class: 'exp-footnote' }, `الحي السردي: ${episode.district} · لا توجد عقوبات أو مؤقتات.`))),
           this.letterPanel(episode, run),
+          this.page === 'overview' ? this.mailPanel(this.mailSource, run) : null,
+          this.page === 'overview' && episode.id === 'exp05' ? this.mailPanel(this.dossier, run, true) : null,
+          this.page === 'overview' ? this.followMail(priorChapter(episode.id), progress) : null,
+          this.page === 'overview' && episode.id === 'exp05' ? this.followMail(episode.id, progress) : null,
+          this.page === 'overview' ? this.boardEntry(episode) : null,
           placeNav,
           main,
         ), this.footer(),
@@ -368,12 +419,103 @@ class ExpeditionDialog {
     } else this.focusHeading()
   }
 
+  private openBoard(): void {
+    if (!this.episode || !this.dossier || !this.run) return
+    const source = this.page === 'place' && this.dossier.cards.some(card => card.placeId === this.placeId) ? this.placeId : undefined
+    this.run.resumeThread(this.episode.id, 'board')
+    this.page = 'board'
+    this.feedbackText = ''
+    this.renderEpisode()
+    if (source) requestAnimationFrame(() => {
+      const card = this.dialog.querySelector<HTMLElement>(`.thread-card[data-place-id="${CSS.escape(source)}"]`)
+      const target = card?.querySelector<HTMLElement>('[data-thread-action="inspect"], figure')
+      if (target) { if (target.tagName === 'FIGURE') target.tabIndex = -1; target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'center' }) }
+    })
+  }
+
+  private focusBoardEntry(): void {
+    requestAnimationFrame(() => {
+      const entry = this.dialog.querySelector<HTMLButtonElement>('[data-exp-action="thread-board"]')
+      if (entry) { entry.focus({ preventScroll: true }); entry.scrollIntoView({ block: 'center' }) }
+    })
+  }
+
+  private focusMail(kind: 'follow' | 'decision', sourceId?: string): void {
+    requestAnimationFrame(() => {
+      const selector = kind === 'follow' ? '[data-thread-follow-mail]' : '[data-thread-mail]'
+      const node = this.dialog.querySelector<HTMLElement>(selector + (sourceId ? `[data-source-episode="${CSS.escape(sourceId)}"]` : ''))
+      if (node) { node.tabIndex = -1; node.focus({ preventScroll: true }); node.scrollIntoView({ block: 'center' }) }
+    })
+  }
+
+  private followChoice(episode: ExpeditionEpisode, run: ExpeditionRun): HTMLElement {
+    const panel = h('aside', { class: 'exp-follow-choice' })
+    const paint = () => {
+      const chosen = run.progress.threadBoards[episode.id]?.follow
+      const next = nextChapter(episode.id)
+      const actions = (Object.keys(followLabels) as FollowMethod[]).map(method => button(followLabels[method], () => {
+        run.chooseThreadFollow(episode.id, method)
+        paint()
+        panel.querySelector<HTMLButtonElement>('[data-exp-action="read-follow"]')?.focus()
+      }, 'exp-button', false, { 'data-exp-action': 'choose-follow', 'data-follow': method, 'aria-pressed': String(method === chosen) }))
+      setChildren(panel, h('small', null, 'قرار الخيط الجانبي'), h('h3', null, 'هتتابع الدليل إزاي؟'), h('p', null, 'طريقة المتابعة بتغيّر الجواب اللي هيوصلك. مش هنكشف اسم شاهد، ومش هيتحسب إنك خلّصت الفصل.'), h('div', { class: 'exp-inline-actions' }, actions), chosen && h('p', { role: 'status' }, `اختيارك المحفوظ: ${followLabels[chosen]}`), chosen && button(next ? 'اقرأ الجواب في الفصل اللي بعده' : 'افتح بريد ما بعد النهاية', () => {
+        if (next) { void this.openEpisode(next, false, 'follow'); return }
+        this.page = 'overview'; this.renderEpisode(); this.focusMail('follow', episode.id)
+      }, 'exp-button exp-primary', false, { 'data-exp-action': 'read-follow' }))
+    }
+    paint()
+    return panel
+  }
+
+  private followMail(sourceId: string | undefined, progress: ExpeditionProgress): HTMLElement | null {
+    const mail = followLetter(sourceId, progress)
+    if (!mail || !sourceId) return null
+    return h('article', { class: 'exp-thread-mail', 'data-thread-follow-mail': '', 'data-follow': mail.method, 'data-source-episode': sourceId }, h('small', null, `بريد طاولة الفحص · ${followLabels[mail.method]}`), h('h3', null, mail.subject), h('p', { class: 'exp-thread-from' }, `من: ${mail.from}`), h('p', null, mail.body))
+  }
+
+  private boardEntry(episode: ExpeditionEpisode, place?: ExpeditionPlace): HTMLElement {
+    const dossier = this.dossier
+    if (!dossier) return h('aside', { class: 'exp-thread-callout' }, h('p', null, 'طاولة الفحص ما اتحمّلتش. تقدر تكمّل الفصل بالطريقة العادية.'), button('جرّب تحميل الطاولة تاني', () => this.openEpisode(episode.id, true)))
+    const card = place && dossier.cards.find(item => item.placeId === place.id)
+    const linked = this.run?.progress.threadBoards[episode.id]?.linked
+    const title = card ? `ورقة للطاولة: ${card.title}` : 'لوحة خيوط المحقّق'
+    const caption = linked ? 'الربط محفوظ في ملفك. تقدر تراجع الدليلين والسبب في أي وقت.' : card ? 'الورقة بقت عندك. افتح الطاولة وكبّر العلامة قبل ما تختار السطر.' : place ? 'ارجع للطاولة، أو كمّل استكشاف الأماكن بحرية.' : dossier.dispatch
+    return h('aside', { class: 'exp-thread-callout' }, h('div', null, h('small', null, 'تحقيق جانبي · مش شرط لفتح النهاية'), h('h3', null, title), h('p', null, caption)), button(linked ? 'راجع الربط المحفوظ' : 'افتح لوحة الخيوط', () => this.openBoard(), 'exp-button exp-primary', false, { 'data-exp-action': 'thread-board' }))
+  }
+
+  private mailPanel(source: ThreadDossier | null, run: ExpeditionRun, postscript = false): HTMLElement | null {
+    if (!source && this.mailLoadFailed && !postscript && this.episode) {
+      const id = this.episode.id
+      return h('aside', { class: 'exp-thread-callout' }, h('p', null, 'فيه جواب مرتبط بقرارك ولسه ما اتحمّلش.'), button('إعادة تحميل البريد', () => this.openEpisode(id)))
+    }
+    const progress = run.progress
+    const letter = earnedLetter(source, progress)
+    if (!letter || !source) return null
+    const decision = progress.decisions[source.episodeId]
+    const read = progress.threadMail.includes(`${source.episodeId}:${decision}`)
+    const section = h('article', { class: 'exp-thread-mail', 'data-thread-mail': '', 'data-source-episode': source.episodeId, 'data-source-choice': decision },
+      h('small', null, postscript ? 'بريد ما بعد النهاية' : 'وصل جواب بسبب قرارك في الفصل اللي فات'),
+      h('h3', null, letter.subject), h('p', { class: 'exp-thread-from' }, `من: ${letter.from}`), h('p', null, letter.body))
+    const showReply = (focus: boolean) => {
+      const reply = h('div', { class: 'exp-thread-reply', 'data-thread-reply': '', tabindex: -1 }, h('b', null, letter.ask), h('p', null, letter.reply))
+      section.append(reply)
+      if (focus) reply.focus()
+    }
+    if (read) showReply(false)
+    else {
+      const ask = button(letter.ask, () => { run.readThreadReply(source.episodeId, decision); ask.remove(); showReply(true) }, 'exp-button', false, { 'data-exp-action': 'reply-thread' })
+      section.append(ask)
+    }
+    return section
+  }
+
   private letterPanel(episode: ExpeditionEpisode, run: ExpeditionRun): HTMLElement {
     const opened = this.letterOpen
     return h('section', { class: 'exp-paper exp-letter', 'aria-label': 'رسالة الفصل' },
       h('div', { class: 'exp-paper-stamp', 'aria-hidden': true }, '✉'),
       h('p', { class: 'exp-paper-meta' }, `من: ${episode.letter.from} · الموضوع: ${episode.letter.subject}`),
       opened ? h('p', { class: 'exp-letter-text' }, episode.letter.text) : h('p', { class: 'exp-letter-preview' }, 'ورقة حقيقية من داخل الدفعة تنتظر الفتح.'),
+      opened && this.dossier ? h('div', { class: 'exp-letter-enclosure' }, h('b', null, 'مرفق الجواب: أوراق للفحص'), h('p', null, this.dossier.dispatch), button('خُد الجواب لطاولة الفحص', () => this.openBoard(), 'exp-button', false, { 'data-exp-action': 'letter-to-board' })) : null,
       h('div', { class: 'exp-inline-actions' }, button(opened ? 'اقفل الرسالة' : 'افتح الرسالة', () => { this.letterOpen = !this.letterOpen; if (this.letterOpen) run.readLetter(episode.id); this.renderEpisode() }, 'exp-button exp-quiet'), button('صندوق الرسائل', () => { this.letterOpen = true; run.readLetter(episode.id); this.page = 'overview'; this.renderEpisode() }, 'exp-button exp-quiet')),
     )
   }
@@ -436,6 +578,7 @@ class ExpeditionDialog {
         h('p', { class: 'exp-kicker' }, arc ? arc.title : episode.district), h('h2', null, place.name), h('p', { class: 'exp-district' }, place.district), h('p', { class: 'exp-scene-text' }, place.scene), h('p', { class: 'exp-event' }, place.event),
         this.geoPanel(place),
         h('article', { class: 'exp-paper exp-evidence' }, h('p', { class: 'exp-paper-meta' }, 'ورقة دليل'), h('h3', null, place.evidence.title), h('p', null, place.evidence.text)),
+        this.boardEntry(episode, place),
         h('section', { class: 'exp-puzzle' }, h('p', { class: 'exp-question' }, place.puzzle.question), this.feedbackText ? feedback(this.feedbackText, this.feedbackKind) : null, h('div', { class: 'exp-choice-grid' }, choiceButtons), hints, details,
           h('div', { class: 'exp-puzzle-actions' }, button(hintTier >= 2 ? 'التلميحان مستخدمان' : 'اطلب تلميحاً', () => this.useHint(place), 'exp-button', hintTier >= 2, { 'data-exp-action': 'hint' }), button('الحل مشروح', () => this.assistedAnswer(place), 'exp-button exp-quiet', solved, { 'data-exp-action': 'explain' }), button('عدّي وارجع له', () => this.skipPlace(place), 'exp-button exp-quiet', solved, { 'data-exp-action': 'skip' }))),
         arcComplete ? h('aside', { class: 'exp-arc-ending' }, h('h3', null, 'خاتمة المسار'), h('p', null, arc?.ending ?? '')) : null,
@@ -467,7 +610,7 @@ class ExpeditionDialog {
     if (!place) return
     this.placeId = id
     this.arcId = episode.arcs.find(arc => arc.placeIds.includes(id))?.id ?? this.arcId
-    this.run.visit(id)
+    this.run.visit(id, { placeName: place.name, evidenceTitle: place.evidence.title })
     this.page = 'place'
     this.feedbackText = ''
     this.renderEpisode()
@@ -515,6 +658,8 @@ class ExpeditionDialog {
     const key = episode.arcs.map(arc => arc.placeIds[0]).filter(Boolean)
     const ready = key.every(id => progress.solved.includes(id))
     const completedChoice = progress.decisions[episode.id]
+    const nextId = nextChapter(episode.id)
+    const nextTitle = episodeManifest.find(meta => meta.id === nextId)?.title
     const options = this.finaleCorrect ? episode.choice.options.map(option => button(option.label, () => { run.complete(episode.id, option.id); this.setFeedback(`تم حفظ اختيارك. ${option.consequence}`, 'success'); this.renderFinale(episode, run) }, 'exp-choice')) : []
     const hints = this.finaleHintTier ? h('div', { class: 'exp-hints', 'aria-live': 'polite' }, h('p', null, `تلميح النهاية ${this.finaleHintTier} / 2: ${episode.finale.hints[this.finaleHintTier - 1]}`)) : null
     const recap = h('section', { class: 'exp-panel exp-recap exp-key-recap' },
@@ -539,6 +684,8 @@ class ExpeditionDialog {
         ) : null,
         this.finaleCorrect ? h('div', { class: 'exp-final-choice' }, h('h3', null, episode.choice.question), h('div', { class: 'exp-choice-grid' }, options)) : null,
         completedChoice ? h('div', { class: 'exp-ending' }, h('h3', null, 'الخاتمة المحفوظة'), h('p', null, episode.ending), h('p', null, episode.choice.options.find(option => option.id === completedChoice)?.consequence ?? '')) : null,
+        completedChoice && nextId && nextTitle ? button(`اقرأ أثر قرارك في «${nextTitle}»`, () => this.openEpisode(nextId, false, 'decision'), 'exp-button exp-primary', false, { 'data-exp-action': 'follow-decision' }) : null,
+        completedChoice && !nextId ? this.mailPanel(this.dossier, run, true) : null,
       )
       : h('p', { class: 'exp-footnote' }, 'حلّوا المواقع المفتاحية أولاً لفتح الخاتمة.')
     setChildren(this.root,
@@ -558,6 +705,7 @@ class ExpeditionDialog {
   }
 
   private openRoom(existingRoot?: HTMLElement): void {
+    ++this.episodeRequest
     this.roomHandle?.destroy()
     const roomRoot = existingRoot ?? h('div', { class: 'exp-room-root' })
     if (!existingRoot) setChildren(this.root, roomRoot)

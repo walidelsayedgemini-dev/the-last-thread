@@ -230,3 +230,19 @@
 .exp-key-recap li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
 .exp-key-recap li p{grid-column:1/-1;margin:0;line-height:1.8}
 @media(max-width:540px){.exp-chapter-intro{grid-template-columns:52px minmax(0,1fr)}.exp-episode-cover{max-height:170px}.exp-place-list{max-height:210px}}
+
+/* The player's hand-off, kept separate from the classic finale. */
+.exp-thread-callout, .exp-thread-mail, .exp-follow-choice { display: grid; gap: 12px; min-width: 0; padding: clamp(16px,3vw,28px); overflow-wrap: anywhere; }
+.exp-thread-callout { grid-template-columns: minmax(0,1fr) auto; align-items: center; border: 1px solid #736247; border-inline-start: 5px solid #dcac6c; background: linear-gradient(125deg,#2f2921,#1a1a19); }
+.exp-thread-callout small, .exp-follow-choice small { color: #e5bd83; }
+.exp-thread-callout h2,.exp-thread-callout h3,.exp-thread-callout p,.exp-thread-mail h3,.exp-thread-mail p,.exp-follow-choice h3,.exp-follow-choice p,.exp-letter-enclosure p { margin: 0; line-height: 1.75; }
+.exp-thread-callout p { color: #d3c6b5; }
+.exp-letter-enclosure { margin: 14px 0; padding: 10px 14px; border-inline-start: 3px solid #a44b38; background: #d8ccb370; }
+.exp-letter-enclosure .exp-button, .exp-thread-mail .exp-button { margin-top: 8px; color: #fff5de; background: #412e24; }
+.exp-thread-mail { position: relative; align-content: start; border: 1px solid #bba382; border-top: 4px solid #8d4039; color: #31251b; background: #eee4d1; box-shadow: 0 4px 12px #0003; }
+.exp-thread-mail > small, .exp-thread-from { color: #6c4332; font-weight: 700; }
+.exp-thread-mail > button { justify-self: start; max-width: 100%; text-align: start; }
+.exp-thread-reply { border-top: 1px dashed #856749; padding-top: 10px; }
+.exp-follow-choice { margin-top: 14px; background: #24231f; border: 1px solid #736047; color: #efe8db; }
+.exp-follow-choice .exp-inline-actions { align-items: stretch; }
+@media(max-width:620px) { .exp-thread-callout { grid-template-columns: minmax(0,1fr); } .exp-thread-callout .exp-button, .exp-follow-choice .exp-button { min-width: 0; width: 100%; } }
