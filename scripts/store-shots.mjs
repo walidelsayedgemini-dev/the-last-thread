@@ -229,7 +229,7 @@ async function dialogueShot(page) {
   await page.locator('.inv-person').first().click()
   await page.waitForSelector('.dialogue:not([hidden])', { timeout: 10_000 })
   await page.waitForFunction(() => Boolean(document.querySelector('.dialogue:not([hidden]) .dlg-text')?.textContent), null, { timeout: 10_000 })
-  await page.locator('.dlg-text-wrap').click()
+  if (await page.locator('.dlg-reveal').isVisible()) await page.locator('.dlg-reveal').click()
   await page.waitForFunction(() => {
     const dialogue = document.querySelector('.dialogue:not([hidden])')
     const hint = dialogue?.querySelector('.dlg-hint')
@@ -237,7 +237,7 @@ async function dialogueShot(page) {
       && (!hint || hint.hidden || /«كمّل»|«إنهاء الحوار»/.test(hint.textContent ?? ''))
   }, null, { timeout: 15_000 })
   await page.waitForFunction(() => {
-    const image = document.querySelector('.dlg-art.npc img')
+    const image = document.querySelector('.dlg-portrait img')
     return !image || (image.complete && image.naturalWidth > 0)
   }, null, { timeout: 15_000 })
   await waitForChapterBanner(page)

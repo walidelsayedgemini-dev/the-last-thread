@@ -85,6 +85,9 @@ try {
   await page.waitForFunction(() => window.__ltt.session && !window.__ltt.investigation.el.hidden, null, { timeout: 60_000 })
   assert((await snap(page)).place === 'zeinab_home', 'new story did not start at Zeinab’s house')
   assert(await page.locator('.inv-photo').evaluate(img => img.complete && img.naturalWidth > 0), '2D scene artwork did not load')
+  // Later modal checks intentionally dismiss transient banners, so validate the opening banner first.
+  await page.waitForSelector('.chapter-banner.in .chapter-title', { timeout: 6_000 })
+  assert((await page.locator('.chapter-banner .chapter-title').textContent()).includes('الباب المقفول'), 'the first chapter banner did not appear')
   assert(await page.locator('.inv-nav-btn').count() === 2, 'scene and map navigation are missing')
   const sceneButton = page.locator('.inv-nav-btn').first()
   const mapButton = page.locator('.inv-nav-btn').nth(1)
@@ -97,18 +100,18 @@ try {
   const recapKeyboard = await page.evaluate(() => {
     const recap = window.__ltt.recap
     recap.show({ caseTitle: 'اختبار', discoveries: [], people: [], next: 'اختبار' }, () => {})
-    const tabPrevented = [false, true].map(shiftKey => {
+    const tabContained = [false, true].map(shiftKey => {
       const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', shiftKey, bubbles: true, cancelable: true })
       document.dispatchEvent(event)
-      return event.defaultPrevented
+      return recap.el.contains(document.activeElement)
     })
     const fEvent = new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', bubbles: true, cancelable: true })
     document.dispatchEvent(fEvent)
     const fileStayedClosed = Boolean(document.querySelector('.casefile')?.hidden)
     recap.hide()
-    return { tabPrevented, fPrevented: fEvent.defaultPrevented, fileStayedClosed }
+    return { tabContained, fPrevented: fEvent.defaultPrevented, fileStayedClosed }
   })
-  assert(recapKeyboard.tabPrevented.every(prevented => !prevented), 'Tab and Shift+Tab must not be consumed by the recap dialog')
+  assert(recapKeyboard.tabContained.every(Boolean), 'Tab and Shift+Tab must keep focus within the active recap dialog')
   assert(recapKeyboard.fPrevented && recapKeyboard.fileStayedClosed, 'the recap dialog must consume gameplay shortcuts without opening the case file')
   await page.keyboard.press('F')
   await page.waitForSelector('.casefile:not([hidden])')
@@ -129,10 +132,10 @@ try {
   assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'letters'), 'RTL ArrowLeft did not move to and focus the next case-file tab')
   assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'letters', 'RTL arrow navigation did not activate the next case-file tab')
   await page.keyboard.press('Tab')
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'journal'), 'Tab was intercepted instead of moving naturally to the next case-file tab')
+  assert(await filePanel.evaluate(el => el === document.activeElement), 'Tab should leave the roving tab list and focus its content panel')
   assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'letters', 'native Tab navigation changed the selected tab')
   await page.keyboard.press('Shift+Tab')
-  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'letters'), 'Shift+Tab was intercepted instead of returning to the previous case-file tab')
+  assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'letters'), 'Shift+Tab did not return from the panel to the selected case-file tab')
   await page.keyboard.press('Home')
   assert(await page.evaluate(() => document.activeElement?.getAttribute('data-tab') === 'board'), 'Home did not return focus to the first case-file tab')
   assert(await fileTabList.getByRole('tab', { selected: true }).getAttribute('data-tab') === 'board', 'Home did not activate the first case-file tab')
@@ -172,8 +175,6 @@ try {
   assert(await page.locator('.inv-guide .inv-guide-go').count() === 1, 'the current objective has no direct action')
   assert((await page.locator('.inv-photo').getAttribute('src')).includes('zeinab-home'), 'Zeinab scene still reuses generic fields')
   assert(await page.locator('.inv-drawer').count() === 1, 'the case details drawer is missing')
-  await page.waitForSelector('.chapter-banner.in .chapter-title', { timeout: 6_000 })
-  assert((await page.locator('.chapter-banner .chapter-title').textContent()).includes('الباب المقفول'), 'the first chapter banner did not appear')
   const guardedDebug = await page.evaluate(() => {
     window.__ltt.selectPlace('raml_stop')
     window.__ltt.useHotspot('hs_bus_city')
@@ -359,7 +360,12 @@ try {
   await page.waitForFunction(() => window.__ltt.investigation.currentPlace === 'zeinab_home')
   await page.locator('.inv-people').first().waitFor({ state: 'visible', timeout: 5_000 })
   assert(await page.evaluate(() => ['dawn', 'day', 'dusk', 'night'].includes(document.body.dataset.tod)), 'day/night was not applied')
-  await page.locator('.inv-d-open').click()
+  const openDrawerFile = async () => {
+    const handle = page.locator('.inv-drawer-toggle')
+    if (await handle.getAttribute('aria-expanded') !== 'true') await handle.click()
+    await page.locator('.inv-d-open').click()
+  }
+  await openDrawerFile()
   await page.waitForSelector('.casefile:not([hidden])', { timeout: 5_000 })
   assert(await page.locator('.board-empty').count() === 1, 'an empty case board did not explain how to continue')
   await page.screenshot({ path: `${out}/05-empty-board.png` })
@@ -388,22 +394,22 @@ try {
   assert(await page.locator('.casefile').isHidden(), 'gameplay shortcut F opened the case file while dialogue was modal')
   const dialogueHint = page.locator('.dlg-hint')
   const openingHint = (await dialogueHint.textContent())?.trim() ?? ''
-  assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(openingHint), 'dialogue did not explain how to continue')
-  await page.locator('.dlg-text-wrap').click()
+  assert(await dialogueHint.isVisible() && /إظهار السطر|تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(openingHint), 'dialogue did not explain how to continue')
+  await page.locator('.dlg-text').click()
   const choicesVisible = await page.locator('.dlg-choice').count() > 0
   if (choicesVisible) assert(await dialogueHint.isHidden(), 'dialogue hint should yield to visible choices')
   else {
     const nextHint = (await dialogueHint.textContent())?.trim() ?? ''
-    assert(await dialogueHint.isVisible() && /تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(nextHint), 'dialogue did not explain how to continue after the line')
+    assert(await dialogueHint.isVisible() && /إظهار السطر|تسريع السطر|«كمّل»|«إنهاء الحوار»/.test(nextHint), 'dialogue did not explain how to continue after the line')
   }
   await page.waitForFunction(() => {
-    const image = document.querySelector('.dlg-art.npc img')
+    const image = document.querySelector('.dlg-portrait img')
     return image?.complete && image.naturalWidth > 0
   })
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${out}/03-dialogue.png` })
   const longDialogue = await page.evaluate(() => {
-    const box = document.querySelector('.dlg-box')
+    const box = document.querySelector('.dlg-card')
     const text = document.querySelector('.dlg-text')
     const original = text.textContent
     text.textContent = 'نص طويل قابل للتمرير مع تكبير الخط. '.repeat(180)
@@ -414,7 +420,7 @@ try {
     return result
   })
   assert(longDialogue.scrollable && longDialogue.needsScroll, `large dialogue text cannot scroll inside its panel: ${JSON.stringify(longDialogue)}`)
-  await page.locator('.dlg-leave').focus()
+  await page.locator('.dlg-close').focus()
   await page.keyboard.press('Space')
   await page.waitForFunction(() => document.querySelector('.dialogue')?.hidden)
   await page.waitForFunction(() => document.activeElement?.classList.contains('inv-stage'))
@@ -476,7 +482,7 @@ try {
   await page.screenshot({ path: `${out}/05-mail-320.png` })
   await narrowMailButton.click()
   assert(await page.locator('.casefile .cf-tab[data-tab="letters"][aria-selected="true"]').count() === 1, 'the 320px mail button did not open the answers tab')
-  await page.locator('.casefile .cf-tab[data-tab="board"]').click()
+  await page.locator('#cf-section').selectOption('board')
   await page.keyboard.press('Escape')
   await page.locator('.casefile').waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -542,7 +548,8 @@ try {
     await page.waitForSelector('.dialogue:not([hidden])', { timeout: 10_000 })
     for (let i = 0; i < 12; i += 1) {
       if (await page.locator('.dlg-choice', { hasText: text }).count()) break
-      await page.locator('.dlg-text-wrap').click().catch(() => {})
+      // E is the dialogue's real reveal/next shortcut, independent of the typewriter's changing layout.
+      await page.keyboard.press('e')
       await page.waitForTimeout(140)
     }
     await page.locator('.dlg-choice', { hasText: text }).first().click()
@@ -558,7 +565,7 @@ try {
   assert(await page.evaluate(() => window.__ltt.session.state.flags.has('life_join_gang')), 'the street-path choice was not recorded')
   assert((await snap(page)).evidence === evidenceBefore, 'a life choice changed the evidence list')
   await page.waitForFunction(() => [...document.querySelectorAll('.toasts *')].some(el => el.textContent.includes('اخترت')), null, { timeout: 8_000 })
-  await page.locator('.inv-d-open').click()
+  await openDrawerFile()
   await page.locator('.cf-tab').filter({ hasText: 'حياتك' }).click()
   assert(await page.locator('.path-card.p-street.lead').count() === 1, 'the street path was not highlighted')
   assert(await page.locator('.choice-log li').count() === 1, 'the choice log is missing')
@@ -605,7 +612,7 @@ try {
   await page.locator('.inv-pin').filter({ hasText: 'المعطف' }).click()
   await page.waitForFunction(() => window.__ltt.session.state.evidence.has('e_survey_book') && window.__ltt.session.state.evidence.has('e_microbus_ticket'))
   await page.screenshot({ path: `${out}/05c-mahmoud-study.png` })
-  await page.locator('.inv-d-open').click()
+  await openDrawerFile()
   await page.waitForSelector('.casefile:not([hidden])')
   assert(await page.locator('.pin-card-art').count() === 3, 'collected evidence images are missing from the thread board')
   const dragClue = page.locator('.pin-card[data-evidence-id="e_survey_book"]')
@@ -943,7 +950,9 @@ try {
   await onboarding.locator('.inv-person').first().tap()
   await onboarding.waitForSelector('.dialogue:not([hidden])')
   for (let i = 0; i < 10 && await onboarding.locator('.dlg-choice').count() === 0; i++) {
-    await onboarding.locator('.dlg-text-wrap').tap()
+    await onboarding.locator('.dlg-reveal:not([hidden]), .dlg-more:not([hidden])').first().tap({ timeout: 1500 }).catch(async error => {
+      if (!await onboarding.locator('.dlg-choice').count()) throw error
+    })
     await onboarding.waitForTimeout(80)
   }
   assert(await onboarding.locator('.dlg-choice').count() > 0, 'opening conversation never offers a real choice')
@@ -964,7 +973,7 @@ try {
     session.engine.apply(['e_thread_door', 'e_survey_book', 'e_boundary_stone', 'e_microbus_ticket'].map(id => ({ type: 'evidence', id })))
   })
   await mobile.locator('.inv-mobile-nav [data-case-file]').tap()
-  await mobile.locator('.cf-tab[data-tab="board"]').tap()
+  await mobile.locator('#cf-section').selectOption('board')
   const clue = id => mobile.locator(`.pin-card[data-evidence-id="${id}"]`)
   await clue('e_boundary_stone').scrollIntoViewIfNeeded()
   const swipeBox = await clue('e_boundary_stone').boundingBox()

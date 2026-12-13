@@ -136,13 +136,14 @@ for (const vp of VIEWPORTS) {
     await page.waitForFunction(() => document.querySelector('.shell')?.dataset.screen === 'title', null, { timeout: 60000 })
     await page.waitForTimeout(800)
     await shot(page, 'title')
-    for (const btn of await page.locator('.shell button').all()) { if ((await btn.textContent()).includes('الإعدادات')) { await btn.click(); break } }
+    await page.locator('[data-entry-action="settings"]').click()
     await shot(page, 'settings')
     await page.evaluate(() => document.querySelector('.shell .page')?.scrollTo?.(0, 99999)); await page.waitForTimeout(200); await shot(page, 'settings-bottom')
-    await page.keyboard.press('Escape')
-    await page.evaluate(() => window.__ltt?.shell.go('achievements')); await page.waitForTimeout(400); await shot(page, 'achievements')
-    await page.evaluate(() => window.__ltt?.shell.go('title')); await page.waitForTimeout(400)
-    await page.locator('.shell button').first().click()
+    await page.locator('.settings .back').click()
+    await page.locator('[data-entry-action="achievements"]').click()
+    await page.waitForTimeout(400); await shot(page, 'achievements')
+    await page.locator('.achievements-page .back').click()
+    await page.locator('[data-entry-action="custom-create"]').click()
     await shot(page, 'create')
     const custom = page.locator('.shell .card').nth(1)
     if (await custom.count()) { await custom.click(); await shot(page, 'create-custom') }
@@ -203,7 +204,7 @@ for (const vp of VIEWPORTS) {
       if (open) {
         await shot(page, `${caseId}-dlg-${id}`)
         await page.keyboard.press('Escape'); await page.waitForTimeout(300)
-        if (await page.evaluate(() => !document.querySelector('.dialogue')?.hidden)) { await page.evaluate(() => document.querySelector('.dlg-leave')?.click()); await page.waitForTimeout(300) }
+        if (await page.evaluate(() => !document.querySelector('.dialogue')?.hidden)) { await page.evaluate(() => document.querySelector('.dlg-close')?.click()); await page.waitForTimeout(300) }
       }
     }
     await page.evaluate(() => window.__ltt.pause()); await page.waitForTimeout(400); await shot(page, `${caseId}-pause`)

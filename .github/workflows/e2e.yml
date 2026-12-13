@@ -44,6 +44,9 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Mobile accessibility and case-file audit
+        run: SHOTS_DIR=artifacts/ui-audit pnpm test:ui
+
       - name: Smoke playthrough
         run: SHOTS_DIR=artifacts/smoke pnpm smoke
 

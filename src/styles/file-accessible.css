@@ -1,0 +1,131 @@
+/* Audit fixes: hierarchy and usable controls, rather than another effects layer. */
+.shell { z-index: 30; }
+body.overlay-open :is(.toasts, .narration, .chapter-banner, .arrival-card, .letter-notice, .save-chip:not([data-state='degraded']), .ev-fly, .tutorial-layer) { visibility: hidden; pointer-events: none; }
+
+#ui > .casefile { padding: max(8px, var(--safe-t)) 8px max(8px, var(--safe-b)); }
+#ui > .casefile .cf-folder {
+  height: min(92dvh, 860px);
+  max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b));
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+#ui > .casefile .cf-head { min-width: 0; padding: 12px 16px; gap: 12px; }
+#ui > .casefile .cf-title { min-width: 0; gap: 4px; }
+#ui > .casefile .cf-title b { overflow-wrap: anywhere; line-height: 1.45; }
+#ui > .casefile .cf-title small { letter-spacing: 0; line-height: 1.5; }
+#ui > .casefile .cf-close { flex: 0 0 44px; width: 44px; height: 44px; background: #192c34; }
+#ui > .casefile .cf-section-nav { min-width: 0; overflow: hidden; background: #091219; }
+#ui > .casefile .cf-tabs { scrollbar-width: thin; scroll-padding-inline: 12px; }
+#ui > .casefile .cf-tab { min-height: 48px; padding: 8px 16px; }
+#ui > .casefile .cf-tab.on { color: #fff3d9; border-top-color: #e8b75f; }
+#ui > .casefile .cf-mobile-sections { display: none; }
+#ui > .casefile .cf-page { min-height: 0; min-width: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#ui > .casefile :is(select, input[type='search']) { min-width: 0; max-width: 100%; min-height: 46px; color: #edf0e6; background: #08131b; border: 1px solid #67838b; font: inherit; padding: 8px 10px; border-radius: 4px; }
+#ui > .casefile option { background: #10202a; color: #f4eee3; }
+#ui > .casefile .cf-evidence-summary { flex-wrap: wrap; gap: 3px 10px; }
+#ui > .casefile .cf-evidence-summary small { color: #b3c0c3; }
+#ui > .casefile .cf-evidence-toolbar { gap: 8px; border-radius: 6px; }
+#ui > .casefile .cf-search-label { font-size: .82rem; color: #d4dbd5; }
+#ui > .casefile .cf-search-field { display: flex; min-width: 0; gap: 6px; }
+#ui > .casefile .cf-search-field input { width: 100%; flex: 1; font-size: .95rem; }
+#ui > .casefile .cf-search-field input::placeholder { color: #a0b4b9; }
+#ui > .casefile .cf-search-clear { flex: none; min-height: 44px; padding: 6px 12px; border: 1px solid #67838b; background: #1e3139; font-size: .85rem; }
+#ui > .casefile .cf-search-count { color: #c3cecb; font-size: .8rem; }
+#ui > .casefile .cf-evidence-filters { flex-wrap: wrap; overflow: visible; gap: 6px; }
+#ui > .casefile .cf-evidence-filter { min-height: 44px; padding: 6px 10px; border-radius: 4px; }
+#ui > .casefile .cf-evidence-list { align-items: start; }
+#ui > .casefile .ev.expanded { grid-column: 1 / -1; border-color: #d7b97a; }
+#ui > .casefile .ev { border-radius: 5px; }
+#ui > .casefile .ev-trigger { text-align: start; }
+#ui > .casefile .ev-trigger-copy { min-width: 0; }
+#ui > .casefile .ev-trigger-copy > b { white-space: normal; display: block; overflow: visible; line-height: 1.5; overflow-wrap: anywhere; }
+#ui > .casefile .ev-meta-row { flex-wrap: wrap; }
+#ui > .casefile .ev-status.done { color: #b1e1c9; border-color: #76ad94; }
+#ui > .casefile .ev-record { padding: 0 12px 12px; }
+#ui > .casefile .ev-detail { color: #d1dcd8; }
+#ui > .casefile .cf-small-action { width: fit-content; max-width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid #d7b97a; border-radius: 4px; color: #f9e7bd; background: #28302b; font: 700 .9rem/1.6 var(--font); text-align: start; }
+#ui > .casefile .cf-small-action:hover { background: #3e4436; }
+#ui > .casefile .cf-search-empty { padding: 28px 16px; border: 1px dashed #728c94; text-align: center; color: #e5e9df; }
+#ui > .casefile .cf-search-empty p { color: #b9c8c9; }
+
+/* The next action is above the completed history. No unavailable task titles are exposed. */
+#ui > .casefile .cf-objectives { gap: 12px; }
+#ui > .casefile .cf-objectives-head { padding: 4px 0 10px; border-bottom: 1px solid #46616a; }
+#ui > .casefile .cf-objectives-head h2 { margin: 0; color: #f2e9d5; font: 800 1.3rem var(--font); }
+#ui > .casefile .cf-objectives-head p { margin: 6px 0; font-size: .9rem; color: #c1cfcd; line-height: 1.7; }
+#ui > .casefile .cf-objectives-head > span { color: #d5bc86; font-size: .8rem; }
+#ui > .casefile .obj { gap: 9px; border-radius: 5px; grid-template-columns: 28px minmax(0, 1fr); }
+#ui > .casefile .obj-copy { min-width: 0; }
+#ui > .casefile .obj h3 { line-height: 1.55; overflow-wrap: anywhere; }
+#ui > .casefile .obj p { margin: 6px 0; font-size: .92rem; line-height: 1.85; }
+#ui > .casefile .obj small { display: block; font-size: .8rem; line-height: 1.6; }
+#ui > .casefile .obj.current { border-color: #d7b97a; border-inline-start: 4px solid #e8b75f; background: linear-gradient(115deg, #213139, #28291e); }
+#ui > .casefile .obj .obj-now { color: #ffe0a0; margin-bottom: 3px; font-weight: 800; }
+#ui > .casefile .obj-action { margin-top: 10px; }
+#ui > .casefile .cf-completed { border: 1px solid #39525a; border-radius: 5px; background: #0b171e; }
+#ui > .casefile .cf-completed > summary { min-height: 48px; padding: 12px; cursor: pointer; font-weight: 700; color: #c7d7d4; }
+#ui > .casefile .cf-completed-list { display: grid; gap: 8px; padding: 0 8px 8px; }
+#ui > .casefile .obj.done { opacity: 1; }
+#ui > .casefile .obj.done h3 { text-decoration: none; color: #b5d5c8; }
+#ui > .casefile .quest-head { flex-wrap: wrap; }
+
+/* Compact notebook cover and chapter picker replace seven repeated locked-chapter labels. */
+#ui > .casefile .journal-side { gap: 10px; }
+#ui > .casefile .journal-cover { padding: 12px; box-shadow: none; }
+#ui > .casefile .journal-cover small { letter-spacing: 0; }
+#ui > .casefile .journal-cover b { font-size: 1.12rem; }
+#ui > .casefile .journal-cover span { font-size: .78rem; }
+#ui > .casefile .journal-chapter-picker { display: grid; gap: 5px; font-size: .82rem; color: #d2ddd7; }
+#ui > .casefile .journal-chapter-picker select { width: 100%; font-size: .9rem; }
+#ui > .casefile .journal-page { transform: none; border-radius: 3px; }
+#ui > .casefile .journal-page:nth-of-type(even) { transform: none; }
+#ui > .casefile .journal-page p { line-height: 1.95; }
+.high-contrast :is(.journal-page, .letter-paper) :is(p, span, small, li) { text-shadow: none; }
+
+/* Persistent, self-dismissed hints. The old HUD bubble coordinates must not leak here. */
+#ui > .hint-bubble {
+  position: fixed; inset: 0; z-index: 18; transform: none; width: auto; max-width: none;
+  margin: 0; padding: max(12px, var(--safe-t)) 12px max(12px, var(--safe-b));
+  display: grid; place-items: center; pointer-events: auto;
+  border: 0; background: #02090dbb; color: #f3ebd8; text-align: start;
+}
+.hint-card { width: min(540px, 100%); max-height: calc(100dvh - 24px - var(--safe-t) - var(--safe-b)); overflow: auto; padding: 18px; background: #122129; border: 1px solid #9c8559; border-top: 4px solid #e8b75f; border-radius: 8px; box-shadow: 0 24px 80px #000a; }
+.hint-card header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.hint-card h2 { font: 800 1.2rem/1.5 var(--font); margin: 0; }
+.hint-tier { display: block; color: #e5c482; font-size: .8rem; margin-top: 4px; }
+.hint-card button { min-height: 44px; padding: 8px 12px; border: 1px solid #8c9e9e; border-radius: 4px; background: #1c323a; color: #f1eee3; font: 700 .9rem/1.5 var(--font); }
+.hint-card .hint-close { flex: none; min-width: 44px; padding: 6px; }
+.hint-text { margin: 18px 0; font-size: 1.1rem; line-height: 1.9; }
+.hint-note { display: block; color: #b8cccd; font-size: .82rem; line-height: 1.7; }
+.hint-card footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.hint-card .hint-more { color: #192016; background: #dfbf81; border-color: #f6dba3; }
+.hint-card button:disabled { opacity: .55; cursor: wait; }
+
+@media (max-width: 560px) {
+  body:has(.inv-drawer.open) :is(.toasts, .narration, .letter-notice, .arrival-card, .chapter-banner, .save-chip:not([data-state='degraded']), .ev-fly) { visibility: hidden; pointer-events: none; }
+  #ui > .casefile .cf-folder { height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b)); border-top-width: 4px; }
+  #ui > .casefile .cf-head { padding: 9px 10px; gap: 9px; }
+  #ui > .casefile .cf-stamp { display: none; }
+  #ui > .casefile .cf-title b { font-size: 1rem; }
+  #ui > .casefile .cf-title small { font-size: .67rem; }
+  #ui > .casefile .cf-tabs { display: none; }
+  #ui > .casefile .cf-mobile-sections { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: .8rem; color: #b8ccca; }
+  #ui > .casefile .cf-mobile-sections > span { flex: none; }
+  #ui > .casefile .cf-mobile-sections select { flex: 1; width: 100%; font-size: .95rem; font-weight: 700; }
+  #ui > .casefile .cf-page { padding: 12px 10px 20px; }
+  #ui > .casefile .cf-evidence-list .ev-trigger { grid-template-columns: 48px minmax(0, 1fr) 18px; gap: 8px; padding: 9px; }
+  #ui > .casefile .ev-thumb { width: 48px; height: 52px; }
+  #ui > .casefile .ev-trigger-copy > b { font-size: .96rem; }
+  #ui > .casefile .ev-trigger-copy > small { font-size: .73rem; }
+  #ui > .casefile .cf-evidence-filter { font-size: .76rem; }
+  #ui > .casefile .journal { gap: 16px; }
+  #ui > .casefile .journal-page { padding: 13px; }
+  #ui > .casefile .journal-chapter header h3 { font-size: 1.2rem; }
+  #ui > .casefile .obj { padding: 12px 10px; grid-template-columns: 22px minmax(0, 1fr); }
+  .hint-card { padding: 14px; }
+}
+@media (max-height: 460px) {
+  #ui > .casefile .cf-head { padding-block: 6px; }
+  #ui > .casefile .cf-title small { display: none; }
+  #ui > .casefile .cf-title b { font-size: .95rem; }
+  #ui > .casefile .cf-tab { min-height: 44px; padding-block: 5px; margin-top: 3px; }
+}

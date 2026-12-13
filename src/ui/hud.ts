@@ -1,8 +1,4 @@
-/**
- * Overlay feedback for the 2D investigation: compact toasts (max two, top centre, auto-dismiss, duplicates
- * merged), a narration card for hotspot text and the hint bubble. Guidance about what
- * to do next lives only in the investigation view's objective banner, so nothing here repeats it.
- */
+/** Compact 2D feedback and a persistent, explicitly dismissed investigation hint. */
 import { arabicDigits } from '../core/clock'
 import { h } from './dom'
 
@@ -10,36 +6,42 @@ type ToastKind = 'evidence' | 'deduction' | 'info' | 'warn'
 const ICON: Record<ToastKind, string> = { evidence: '▤', deduction: '⟡', info: '•', warn: '!' }
 const TIER_NAME = ['', 'تلميح خفيف', 'تلميح أوضح', 'الحل تقريباً']
 
+type HintActions = { hint(): void; objectives(): void }
+
 export class Hud {
   readonly el: HTMLElement
+  readonly hintLayer: HTMLElement
   private readonly toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' })
   private readonly narrationText = h('p')
   private readonly narration: HTMLElement
-  private readonly hintText = h('p')
-  private readonly hintMeta = h('small')
-  private readonly hintBubble: HTMLElement
+  private readonly hintText = h('p', { class: 'hint-text' })
+  private readonly hintMeta = h('small', { class: 'hint-tier' })
+  private readonly hintNote = h('small', { class: 'hint-note', role: 'status', 'aria-live': 'polite' })
+  private readonly hintMore: HTMLButtonElement
   private narrationTimer = 0
-  private hintTimer = 0
+  private hintCooldown = 0
 
-  constructor() {
+  constructor(actions: HintActions = { hint: () => {}, objectives: () => {} }) {
     this.narration = h('aside', { class: 'narration', hidden: true, role: 'status', 'aria-live': 'polite' },
       h('span', { class: 'narration-mark', 'aria-hidden': true }, '❝'), this.narrationText,
       h('button', { class: 'narration-close', type: 'button', onclick: () => this.hideNarration() }, 'اقفل النص'))
-    this.hintBubble = h('aside', { class: 'hint-bubble', hidden: true, role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
-      h('span', { class: 'hint-mark', 'aria-hidden': true }, '✦'), h('div', null, this.hintMeta, this.hintText),
-      h('button', { class: 'hint-close', type: 'button', 'aria-label': 'إغلاق التلميح', onclick: () => this.hideHint() }, '×'))
-    this.el = h('div', { class: 'hud', hidden: true }, this.toasts, this.narration, this.hintBubble)
+    this.hintMore = h('button', { class: 'hint-more', type: 'button', onclick: actions.hint }, 'تلميح أوضح')
+    this.hintLayer = h('section', { class: 'hint-bubble', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'hint-heading' },
+      h('article', { class: 'hint-card' },
+        h('header', null, h('div', null, h('h2', { id: 'hint-heading' }, 'مساعدة التحقيق'), this.hintMeta),
+          h('button', { class: 'hint-close', type: 'button', 'aria-label': 'إغلاق التلميح', onclick: () => this.closeHint() }, '×')),
+        this.hintText, this.hintNote,
+        h('footer', null, this.hintMore, h('button', { class: 'hint-tasks', type: 'button', onclick: () => { this.closeHint(); actions.objectives() } }, 'راجع المهام ←'))))
+    this.el = h('div', { class: 'hud', hidden: true }, this.toasts, this.narration)
   }
-
 
   show(on: boolean): void {
     this.el.hidden = !on
     if (!on) {
       this.hideNarration()
-      this.hideHint()
+      this.closeHint()
     }
   }
-
 
   toast(text: string, kind: ToastKind): void {
     const existing = [...this.toasts.children].find(t => t.textContent?.endsWith(text)) as HTMLElement | undefined
@@ -68,16 +70,26 @@ export class Hud {
   }
 
   hint(text: string, tier: number, source: string, cost?: number): void {
-    this.hintBubble.hidden = false
     this.hintText.textContent = text
-    this.hintMeta.textContent = `${TIER_NAME[tier] ?? 'تلميح'}${source === 'remote' ? ' • ذكي' : ''}${cost ? ` • خصم ${arabicDigits(cost)} من التقدير` : ''}`
-    this.hintBubble.dataset.tier = String(tier)
-    clearTimeout(this.hintTimer)
-    this.hintTimer = window.setTimeout(() => this.hideHint(), 12000)
+    this.hintMeta.textContent = `${TIER_NAME[tier] ?? 'تلميح'} · ${arabicDigits(tier)} من ٣${source === 'remote' ? ' • ذكي' : ''}${cost ? ` • خصم ${arabicDigits(cost)} من التقدير` : ''}`
+    this.hintLayer.dataset.source = source
+    this.hintLayer.dataset.tier = String(tier)
+    this.hintLayer.hidden = false
+    this.hintMore.hidden = tier >= 3
+    this.hintMore.disabled = true
+    this.hintNote.textContent = tier < 3 ? 'خُد وقتك. التلميح الأوضح متاح بعد ٤ ثواني، وقد يخصم من التقدير.' : 'ده أوضح تلميح للخطوة الحالية. جرّبه وكمّل التحقيق.'
+    clearTimeout(this.hintCooldown)
+    this.hintCooldown = window.setTimeout(() => {
+      this.hintMore.disabled = false
+      if (tier < 3) this.hintNote.textContent = 'لو لسه محتار، التلميح الجاي أوضح. مش لازم تكشفه دلوقتي.'
+    }, 4000)
   }
 
-  private hideHint(): void {
-    clearTimeout(this.hintTimer)
-    this.hintBubble.hidden = true
+  closeHint(): void { this.hintLayer.hidden = true }
+  hintStatus(text: string): void { this.hintNote.textContent = text }
+  hintKey(e: KeyboardEvent): boolean {
+    if (this.hintLayer.hidden || e.code !== 'Escape') return false
+    this.closeHint()
+    return true
   }
 }

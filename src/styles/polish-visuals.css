@@ -38,7 +38,7 @@ body[data-weather='rain'] .inv-rain { display: block; }
 .reduced-motion .inv-actor, .reduced-motion .inv-actor.next-target .inv-actor-photo { animation: none; }
 
 /* ---- Drawer sizing stays controlled by investigation.css (desktop 330px column, mobile bottom sheet) ---- */
-.inv-drawer-handle { display: none; }
+.inv-drawer-handle:not(.inv-drawer-toggle) { display: none; }
 
 /* ---- Illustrated map ---------------------------------------------------------------------------------------------- */
 .inv-map-decor { pointer-events: none; }

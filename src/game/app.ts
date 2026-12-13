@@ -29,6 +29,7 @@ import { EVIDENCE_ART } from '../ui/visualAssets'
 import { InvestigationView } from '../ui/investigation'
 import type { Shell } from '../ui/shell'
 import { StoryDirector } from '../ui/storyView'
+import { OverlayStack } from '../ui/overlayStack'
 import { isSuccessfulHintResult, Tutorial } from '../ui/tutorial'
 import { loadSeed, prepareRuntime } from '../runtime/startup'
 import type { Audio } from '../engine/audio'
@@ -93,6 +94,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
   let endingTimer = 0
   let runtimeReady: Promise<void> = Promise.resolve()
   let queuedStartWorld = false
+  let hintBusy = false
 
   const applySettings = (d: Settings) => {
     audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted, d.ambientVolume, d.voiceVolume, d.voiceEnabled)
@@ -138,7 +140,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
   if (storage instanceof LocalStorageAdapter && storage.isDegraded) onStorageDegraded()
   const fx = new FlashFx()
   const dialogue = new DialogueView(audio, text => session?.fill(text) ?? text)
-  const hud = new Hud()
+  const hud = new Hud({ hint: () => void askHint(), objectives: () => openCaseFile('objectives') })
   const tutorial = new Tutorial({
     onComplete: () => {
       if (!session) return
@@ -158,6 +160,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
       return { zone: pos.zone, x: pos.x, z: pos.z }
     },
     onClose: () => window.setTimeout(storyCheck, 350),
+    onObjective: objective => investigation.goToObjective(objective),
     onAccused: result => {
       if (result === 'ok') {
         haptic('success')
@@ -196,7 +199,23 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
   let memoryView: MemoryView | undefined
   // The title shell is created by the cold entry; gameplay only wires its existing host.
   const locker = new LockerView()
-  ui.append(investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, tutorial.el, locker.el)
+  ui.append(investigation.el, hud.el, story.el, arrival.el, dialogue.el, caseFile.el, letters.el, lens.el, help.el, recap.el, travel.el, saveChip.el, fx.el, tutorial.el, locker.el, hud.hintLayer)
+  const overlays = new OverlayStack(ui, [
+    { el: hud.hintLayer, key: e => hud.hintKey(e) },
+    { el: dialogue.el, key: e => dialogue.key(e) },
+    { el: caseFile.el, key: e => caseFile.key(e) },
+    { el: shell.el, key: e => shell.key(e) },
+    { el: letters.el.querySelector<HTMLElement>('.letter-reader')!, key: e => letters.key(e) },
+    { el: lens.el, key: e => lens.key(e) },
+    { el: help.el, key: e => help.key(e) },
+    { el: recap.el, key: e => recap.key(e) },
+    { el: travel.el, key: e => travel.key(e) },
+  ], top => {
+    letters.hideNotice()
+    story.hide()
+    arrival.hide()
+    if (top !== hud.hintLayer) hud.closeHint()
+  }, atlasOpen)
   letters.onChange = () => { investigation.refresh(); caseFile.refresh() }
   applySettings(settings.data)
 
@@ -369,7 +388,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
 
   /** Chapter banner + journal notice; waits while a dialogue, file or pause screen is open. */
   function storyCheck(): void {
-    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open) return
+    if (!session || !active || paused || dialogue.open || caseFile.open || letters.open || help.open || recap.open || travel.open || lens.open || !hud.hintLayer.hidden) return
     if (story.checkChapter(session)) {
       window.setTimeout(storyCheck, 6800)
       return
@@ -437,7 +456,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
       new URLSearchParams(location.search).get('tutorial') !== '0') tutorial.start(session)
   }
 
-  function openCaseFile(): void {
+  function openCaseFile(tab?: Parameters<CaseFileView['show']>[1]): void {
     if (!session || !active) return
     if (paused) {
       paused = false
@@ -445,7 +464,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
       loopRef?.resetAccumulator()
     }
     letters.hideNotice()
-    caseFile.show(session)
+    caseFile.show(session, tab)
     tutorial.action('casefile')
   }
 
@@ -628,16 +647,28 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
   }
 
   async function askHint(): Promise<void> {
-    if (!session || !active || paused) return
-    const cost = session.nextHintCost()
-    const result = await session.hint()
-    if (isSuccessfulHintResult(result)) tutorial.action('hint')
-    if (!result) hud.toast('القضية اتقفلت، مفيش تلميحات.', 'info')
-    else if ('wait' in result) hud.toast(`استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`, 'info')
-    else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
-    session.save()
-    syncStoryTitleResume()
-    checkAchievements()
+    if (!session || !active || paused || hintBusy) return
+    const s = session
+    const objective = s.engine.currentObjective()?.id
+    const caseId = s.caseId
+    const cost = s.nextHintCost()
+    hintBusy = true
+    try {
+      const result = await s.hint()
+      if (session !== s || !active || paused || s.caseId !== caseId || s.engine.currentObjective()?.id !== objective) return
+      const top = overlays.top()
+      if (top && top.el !== hud.hintLayer) return
+      if (isSuccessfulHintResult(result)) tutorial.action('hint')
+      if (!result) hud.toast('القضية اتقفلت، مفيش تلميحات.', 'info')
+      else if ('wait' in result) {
+        const text = `استنى ${arabicDigits(result.wait)} ثانية قبل التلميح الجاي.`
+        if (!hud.hintLayer.hidden) hud.hintStatus(text)
+        else hud.toast(text, 'info')
+      } else { audio.play('paper'); hud.hint(result.text, result.tier, result.source, cost) }
+      s.save()
+      syncStoryTitleResume()
+      checkAchievements()
+    } finally { hintBusy = false }
   }
 
   function checkAchievements(): void {
@@ -682,17 +713,13 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
 
   // ---- Input and timing ----------------------------------------------------------------------------------------
   window.addEventListener('keydown', event => {
-    if (atlasOpen()) return
-    if (dialogue.open) {
-      if (dialogue.key(event)) event.preventDefault()
+    if (event.defaultPrevented || atlasOpen()) return
+    const top = overlays.top()
+    if (top) {
+      if (top.key(event)) event.preventDefault()
       return
     }
     if (memoryView?.open || locker.el.open || investigation.destinationOpen) return
-    const handled = travel.key(event) || recap.key(event) || lens.key(event) || help.key(event) || letters.key(event) || dialogue.key(event) || caseFile.key(event) || shell.key(event)
-    if (handled) {
-      event.preventDefault()
-      return
-    }
     if (!active || paused) return
     const editing = event.target instanceof HTMLElement && Boolean(event.target.closest('input, textarea, select, [contenteditable="true"]'))
     if (editing) return
@@ -717,6 +744,8 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
   }
 
   function handleBack(): boolean {
+    const top = overlays.top()
+    if (top && !(top.el instanceof HTMLDialogElement) && top.key(new KeyboardEvent('keydown', { code: 'Escape' }))) return true
     if (memoryView?.open) { memoryView.close(); return true }
     if (locker.el.open) { locker.el.close(); return true }
     if (lens.open) { lens.hide(); return true }
