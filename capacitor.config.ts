@@ -5,6 +5,10 @@ const config: CapacitorConfig = {
   appName: 'الخيط الأخير',
   webDir: 'dist',
   backgroundColor: '#0a0807',
+  android: {
+    allowMixedContent: false,
+    webContentsDebuggingEnabled: false,
+  },
   server: {
     hostname: 'localhost',
     androidScheme: 'https',

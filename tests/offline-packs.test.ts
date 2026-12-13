@@ -45,11 +45,11 @@ function setupWorker(fetcher: (...args: any[]) => Promise<Response> = vi.fn(asyn
   return { listeners, cacheNames, fetch: fetcher as ReturnType<typeof vi.fn>, caches, self }
 }
 
-async function sendMessage(listeners: Map<string, (event: any) => void>, data: unknown): Promise<any[]> {
+async function sendMessage(listeners: Map<string, (event: any) => void>, data: unknown, sourceUrl: string | null = 'https://game.test/play/'): Promise<any[]> {
   const replies: any[] = []
   let work: Promise<unknown> | undefined
   const port = { postMessage: (reply: unknown) => replies.push(reply) }
-  listeners.get('message')!({ data, ports: [port], waitUntil: (promise: Promise<unknown>) => { work = promise } })
+  listeners.get('message')!({ data, source: sourceUrl ? { url: sourceUrl } : null, ports: [port], waitUntil: (promise: Promise<unknown>) => { work = promise } })
   await work
   return replies
 }
@@ -120,6 +120,14 @@ describe('offline case packs', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it('accepts requests only from a client inside this game registration', async () => {
+    const { listeners, fetch } = setupWorker()
+    for (const source of [null, 'https://game.test/other/', 'https://unrelated.test/play/']) {
+      expect(await sendMessage(listeners, { type: 'offline-pack-status', caseId: 'case01' }, source)).toEqual([])
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('ignores cross-origin and out-of-scope assets while keeping valid app files', async () => {
     const { listeners, fetch } = setupWorker()
     const replies = await sendMessage(listeners, {
@@ -158,10 +166,11 @@ describe('offline case packs', () => {
     cacheNames.set('ltt-cache-v4', new Map())
     cacheNames.set('ltt-offline-pack-v1-case01-kept', new Map())
     cacheNames.set('ltt-offline-stage-v1-case02-abandoned', new Map())
+    cacheNames.set('sibling-project-cache', new Map())
     let work: Promise<unknown> | undefined
     listeners.get('activate')!({ waitUntil: (promise: Promise<unknown>) => { work = promise } })
     await work
-    expect([...cacheNames.keys()]).toEqual(['ltt-cache-v4', 'ltt-offline-pack-v1-case01-kept'])
+    expect([...cacheNames.keys()]).toEqual(['ltt-cache-v4', 'ltt-offline-pack-v1-case01-kept', 'sibling-project-cache'])
   })
 
   it('exposes the same status and progress API to the page through a MessageChannel worker', async () => {

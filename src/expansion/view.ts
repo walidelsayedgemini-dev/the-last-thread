@@ -1,5 +1,5 @@
 import { h, setChildren } from '../ui/dom'
-import { ProfileService, type Profile } from '../services/profiles'
+import { MAX_PROFILE_IMPORT_BYTES, PROFILE_IMPORT_TOO_LARGE_MESSAGE, ProfileService, type Profile } from '../services/profiles'
 import { badges, ExpeditionRun, normalizeExpedition } from './progress'
 import { episodeManifest, loadEpisode } from './content'
 import type { ExpeditionArc, ExpeditionEpisode, ExpeditionPlace, ExpeditionProgress } from './types'
@@ -187,6 +187,11 @@ class ExpeditionDialog {
     importInput.addEventListener('change', async () => {
       const file = importInput.files?.[0]
       if (!file) return
+      if (file.size > MAX_PROFILE_IMPORT_BYTES) {
+        this.setFeedback(PROFILE_IMPORT_TOO_LARGE_MESSAGE, 'error')
+        this.renderProfiles()
+        return
+      }
       try {
         const profile = this.profiles.importProfile(await file.text())
         this.selectedProfileId = profile.id
