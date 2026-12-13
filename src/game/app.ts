@@ -292,7 +292,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
       if (shell.screen !== 'intro') shell.showIntro(session)
       if (queuedStartWorld) {
         queuedStartWorld = false
-        startWorld()
+        startAfterIntro()
       }
     } else if (session.state.flags.has('case_solved')) {
       active = false
@@ -305,11 +305,20 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
     }
   }
 
-  function startWorld(): void {
-    if (!session) {
-      queuedStartWorld = true
-      return
+  function startAfterIntro(): void {
+    if (!session) { queuedStartWorld = true; return }
+    // Finishing the authored opening leads to Mahmoud’s door. Resuming an existing save does not.
+    if (session.caseId === 'case01' && !session.state.evidence.has('e_thread_door')) {
+      currentPlace = 'mahmoud_house'
+      const place = PLACES[currentPlace]
+      session.setPosition(place.district, place.pos.x, place.pos.z, 0)
+      session.save()
     }
+    startWorld()
+  }
+
+  function startWorld(): void {
+    if (!session) return
     shell.go('none')
     paused = false
     active = true
@@ -781,7 +790,7 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
 
   return {
     play: profileId => { void beginProfile(profiles.select(profileId)) },
-    create: async profile => { await beginProfile(profile, 'force') },
+    create: async profile => { session = undefined; await beginProfile(profile, 'force') },
     resume,
     continueStory: saved => { if (saved.source === 'story') void beginProfile(profiles.select(saved.profileId)) },
     quit,
@@ -792,11 +801,15 @@ export async function startRuntime(entry: RuntimeEntry): Promise<RuntimeHandle> 
       if ('crashReportsEnabled' in patch) crash.setEnabled(settings.data.crashReportsEnabled)
       if ('hintEndpoint' in patch) hints.setRemote(settings.data.hintEndpoint ? new RemoteChatProvider(settings.data.hintEndpoint) : undefined)
     },
-    startWorld,
+    startWorld: startAfterIntro,
     nextCase: startNextCase,
     replayCase: startCaseReplay,
     replayTutorial: () => {
-      if (!session) return
+      if (!session) {
+        const saved = profiles.active
+        if (saved) { saved.progress.tutorial.completed = false; profiles.save(saved.progress) }
+        return
+      }
       session.progress.tutorial.completed = false
       session.save()
       if (session.caseId === 'case01' && active) {
