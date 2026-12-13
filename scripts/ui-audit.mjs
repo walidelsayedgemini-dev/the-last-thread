@@ -93,9 +93,19 @@ try {
 
   const cdp = await context.newCDPSession(page)
   const dragHandle = async dy => {
-    const r = await page.locator('.inv-drawer-handle').boundingBox()
-    const x = r.x + r.width / 2
-    const y = r.y + Math.min(28, r.height / 2)
+    // Resolve geometry atomically with readiness: a queued scene render can detach
+    // a Locator's node between resolution and boundingBox's separate CDP call.
+    const point = await page.waitForFunction(() => {
+      const handle = document.querySelector('.inv-drawer-handle')
+      if (!handle || handle.closest('[inert], [hidden]')) return false
+      const r = handle.getBoundingClientRect()
+      if (!r.width || !r.height || getComputedStyle(handle).touchAction !== 'none') return false
+      const x = r.x + r.width / 2
+      const y = r.y + Math.min(28, r.height / 2)
+      return handle.contains(document.elementFromPoint(x, y)) && { x, y }
+    }, null, { timeout: 5000 })
+    const { x, y } = await point.jsonValue()
+    await point.dispose()
     if (process.env.DEBUG_UI) console.log('drawer input', await page.evaluate(({ x, y }) => {
       const handle = document.querySelector('.inv-drawer-handle')
       window.__drawerEvents = []
